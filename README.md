@@ -290,7 +290,9 @@ item        = Label | target | arguments      (in [Start] or [Group] sections)
 
 GoMiNT's own icon names are `app`, `terminal`, `editor`, `folder`,
 `settings`, `drive`, `memory`, `network` and `leaf`; any icon name from the
-icon files works too.
+icon files works too. `app` and `terminal` use the icon files' `*.APP` and
+`VT52` when they have them; `app` is also the icon for programs with no
+icon of their own.
 
 ## Pixel art
 

@@ -833,11 +833,10 @@ static short task_icon(short id, short type, const char *aes_name)
     }
     for (i = 0; i < (short)(sizeof builtin_appicons / sizeof *builtin_appicons); i++)
         if (prog_match(builtin_appicons[i][0], path, aes_name) &&
-            (a = art_find(builtin_appicons[i][1])) >= 0) return a;
+            (a = icon_find(builtin_appicons[i][1])) >= 0) return a;
     /* 4. the generic icon: *.ACC / *.APP from the resource files, or ours */
     if ((type & APP_ACCESSORY) && (a = uicon_find("*.ACC")) >= 0) return a;
-    if ((a = uicon_find("*.APP")) >= 0) return a;
-    return art_find("app");
+    return icon_find("app");
 }
 
 static int scanned_once;
@@ -2357,10 +2356,14 @@ static void draw_art_rows(short idx, short x, short y, short nrows)
 
 static void draw_art(short idx, short x, short y) { draw_art_rows(idx, x, y, 16); }
 
-/* an icon by name: GoMiNT's own art first, then the resource files */
+/* an icon by name: GoMiNT's own art first, then the resource files.
+ * "app" and "terminal" prefer the resource files' *.APP and VT52. */
 static short icon_find(const char *name)
 {
-    short a = art_find(name);
+    short a = -1;
+    if (!strcasecmp(name, "app")) a = uicon_find("*.APP");
+    else if (!strcasecmp(name, "terminal")) a = uicon_find("VT52");
+    if (a < 0) a = art_find(name);
     return a >= 0 ? a : uicon_find(name);
 }
 
@@ -2649,7 +2652,7 @@ static void draw_task(short i)
     btn_edge(r->g_x, r->g_y, r->g_w, r->g_h, down);
     tx = r->g_x + 3 + o;
     if (r->g_w >= 24) {
-        draw_art(tasks[i].icon >= 0 ? tasks[i].icon : art_find("app"), tx, r->g_y + 1 + o);
+        draw_art(tasks[i].icon >= 0 ? tasks[i].icon : icon_find("app"), tx, r->g_y + 1 + o);
         tx += 18;
     }
     gtext_fit(tx, r->g_y + (r->g_h - hchar) / 2 + o, tasks[i].name,
@@ -5746,7 +5749,8 @@ int main(void)
     {   /* quick launch icons may name icons from the resource files */
         short q, a;
         for (q = 0; q < quick.n && q < 16; q++)
-            if (quick_icon[q][0] && (a = icon_find(quick_icon[q])) >= 0) quick.it[q].icon = a;
+            if (quick_icon[q][0])
+                quick.it[q].icon = (a = icon_find(quick_icon[q])) >= 0 ? a : icon_find("app");
     }
     dhst_init();
     init_tray();
