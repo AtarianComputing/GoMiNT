@@ -114,7 +114,7 @@ enum { K_SEP, K_RUN, K_FILE, K_FOLDER, K_DRIVES, K_RECENT, K_GROUP,
        K_ACTION, K_INFO,
        K_DOCS, K_DOC,                   /* documents submenu, one document */
        K_STAT, K_METER, K_GRAPH };      /* live panels: text, bar, history */
-enum { IC_NONE, IC_FOLDER, IC_APP, IC_DOC, IC_DRIVE, IC_RECENT, IC_SHUT };
+enum { IC_NONE, IC_FOLDER, IC_APP, IC_DOC, IC_DRIVE, IC_RECENT, IC_SHUT, IC_GEAR };
 enum { A_NONE, A_HIDEOTHERS, A_SHOWALL, A_ABOUT, A_QUIT, A_SHUTDOWN,
        A_TFRONT, A_THIDE, A_THIDEOTHERS, A_TQUIT, A_CLEARDOCS,
        A_SETTINGS };
@@ -372,7 +372,7 @@ static void add_cfg_item(MLIST *m, char *val)
         { "#recent",     K_RECENT, A_NONE,       IC_RECENT },
         { "#hideothers", K_ACTION, A_HIDEOTHERS, IC_NONE   },
         { "#showall",    K_ACTION, A_SHOWALL,    IC_NONE   },
-        { "#settings",   K_ACTION, A_SETTINGS,   IC_NONE   },
+        { "#settings",   K_ACTION, A_SETTINGS,   IC_GEAR   },
         { "#about",      K_ACTION, A_ABOUT,      IC_NONE   },
         { "#quit",       K_ACTION, A_QUIT,       IC_NONE   },
         { "#shutdown",   K_ACTION, A_SHUTDOWN,   IC_SHUT   },
@@ -445,7 +445,7 @@ static void default_start_menu(void)
     ml_action(&start_list, "About GoMiNT...", A_ABOUT, IC_NONE);
     ml_action(&start_list, "Quit GoMiNT", A_QUIT, IC_NONE);
     ml_sep(&start_list);
-    ml_action(&start_list, "GoMiNT Settings...", A_SETTINGS, IC_NONE);
+    ml_action(&start_list, "GoMiNT Settings...", A_SETTINGS, IC_GEAR);
     ml_action(&start_list, "Shut Down...", A_SHUTDOWN, IC_SHUT);
 }
 
@@ -1155,12 +1155,31 @@ static const char *const power_bits[13] = {
     "....9669....",
 };
 
-static void draw_power(short x, short y, int hilite)
+/* GoMiNT Settings: an 8-tooth gear in the same greys */
+static const char *const gear_bits[13] = {   /* 12 wide, centred like the power symbol */
+    "............",
+    ".....33.....",
+    "..6..33..6..",
+    ".6333333336.",
+    "..33366333..",
+    "..33....33..",
+    "3336....6333",
+    "3336....6333",
+    "..33....33..",
+    "..33366333..",
+    ".6333333336.",
+    "..6..33..6..",
+    ".....33.....",
+};
+
+/* a grey symbol, from one row above the icon box; highlighted: white,
+ * without the faintest grey (as on mono screens) */
+static void draw_grey(const char *const *bits, short w, short x, short y, int hilite)
 {
     short r, c;
     for (r = 0; r < 13; r++)
-        for (c = 0; c < 12; c++) {
-            char ch = power_bits[r][c];
+        for (c = 0; c < w; c++) {
+            char ch = bits[r][c];
             if (ch == '.' || (ch == '9' && (hilite || planes < 4))) continue;
             rect_pen(x + c, y - 1 + r, 1, 1, hilite ? pen(C_WHITE) : art_pen(ch));
         }
@@ -1209,7 +1228,10 @@ static void draw_icon(short icon, short x, short y, int hilite)
         line(x + 6, y + 6, x + 9, y + 6, ink);
         break;
     case IC_SHUT:                                /* power symbol */
-        draw_power(x, y, hilite);
+        draw_grey(power_bits, 12, x, y, hilite);
+        break;
+    case IC_GEAR:                                /* settings gear */
+        draw_grey(gear_bits, 12, x, y, hilite);
         break;
     case 100:                                    /* Start logo: 4 tiles */
         fill(x, y, 6, 6, C_RED);       fill(x + 7, y, 6, 6, C_GREEN);
@@ -3113,7 +3135,7 @@ static const struct { const char *label, *kw; short icon; } s_builtins[] = {
     { "Recent Apps",        "#apps",       IC_RECENT },
     { "Hide Others",        "#hideothers", IC_NONE   },
     { "Show All",           "#showall",    IC_NONE   },
-    { "GoMiNT Settings...", "#settings",   IC_NONE   },
+    { "GoMiNT Settings...", "#settings",   IC_GEAR   },
     { "About GoMiNT...",    "#about",      IC_NONE   },
     { "Quit GoMiNT",        "#quit",       IC_NONE   },
     { "Shut Down...",       "#shutdown",   IC_SHUT   },
