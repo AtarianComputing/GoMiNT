@@ -1909,6 +1909,7 @@ static void open_sub(short level, short i)
  */
 #ifdef SHOTS
 static short shot_close;              /* test builds: close menu after n polls */
+static short shot_net = -1;          /* test builds: forced network lights */
 #endif
 
 /* a live panel: run_menu rebuilds it every 250 ms and redraws what changed */
@@ -2416,8 +2417,8 @@ static void draw_cpu_label(short x, short y)
             draw_bits(tiny_digits[cpu_txt[i] - '0'], 5, x + 2 + i * 4, y + 5, ink);
 }
 
-/* activity lights: drive LED (read green, write red), network arrows */
-static short led_off = NVDI_RGB(1, 2, 1);       /* drive LED; arrows: grey */
+/* activity lights: drive LED (read green, write red), network screens */
+static short led_off = NVDI_RGB(1, 2, 1);       /* drive LED off */
 
 static short led_pen(int on, short r, short g, short b, short c16)
 {
@@ -2442,8 +2443,11 @@ static void draw_mem_bar(short x, short y)
                          : (planes >= 4 ? (pct >= 90 ? C_RED : C_BLUE) : C_BLACK));
 }
 
-static const char *const arrow_up[3]   = { "..#..", ".###.", "#####" };
-static const char *const arrow_down[3] = { "#####", ".###.", "..#.." };
+/* a lit network screen: white on mono, where the screens are black */
+static short screen_pen(short r, short g, short b, short c16)
+{
+    return planes >= 4 ? led_pen(1, r, g, b, c16) : C_WHITE;
+}
 
 static void draw_tray_slot(short i)
 {
@@ -2463,11 +2467,20 @@ static void draw_tray_slot(short i)
                                : led_pen(st.io_led & 1, 0, 5, 0, C_GREEN));
         break;
     default:
+        /* two monitors: the back (left) screen lights green while packets
+         * come in, the front (right) one orange while they go out */
         draw_art(tray_art[i], x, y);
-        led_off = NVDI_RGB(3, 3, 3);
-        draw_bits(arrow_down, 3, x + 2, y + 13, led_pen(st.net_led & 1, 0, 5, 0, C_GREEN));
-        draw_bits(arrow_up, 3, x + 9, y + 13, led_pen((st.net_led & 2) != 0, 5, 3, 0, C_YELLOW));
-        led_off = NVDI_RGB(1, 2, 1);
+        if (tray_art[i] < 0) break;
+        if (st.net_led & 1) {
+            short p = screen_pen(0, 5, 0, C_GREEN);
+            rect_pen(x + 2, y + 1, 6, 4, p);
+            rect_pen(x + 2, y + 5, 4, 1, p);
+            if (planes >= 8) rect_pen(x + 2, y + 1, 2, 1, NVDI_RGB(3, 5, 3));
+        }
+        if (st.net_led & 2) {
+            rect_pen(x + 7, y + 6, 8, 5, screen_pen(5, 3, 0, C_YELLOW));
+            if (planes >= 8) rect_pen(x + 7, y + 6, 2, 1, NVDI_RGB(5, 5, 3));
+        }
         break;
     }
 }
@@ -5837,6 +5850,8 @@ int main(void)
                     shot_close = 200;
                     start_menu();
                     shot_close = 0;
+                } else if (c == 'N') {                 /* network lights: in, out, both, real */
+                    shot_net = shot_net < 0 ? 1 : shot_net < 3 ? shot_net + 1 : -1;
                 }
             }
         }
@@ -5844,6 +5859,9 @@ int main(void)
         if (ev & MU_TIMER) {
             short io = st.io_led, net = st.net_led, mem = mem_pct(st.mem_total, st.mem_free);
             stats_tick();
+#ifdef SHOTS
+            if (shot_net >= 0) st.net_led = shot_net;
+#endif
             if (st.ticks == 0) shutdown_tick();
             if (st.ticks == 0) {                 /* once a second */
                 time_t t = time(NULL);

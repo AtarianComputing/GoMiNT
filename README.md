@@ -49,7 +49,11 @@ edits `mint.cnf` and `xaaes.cnf`.
   - **Memory:** a bar showing RAM in use (red from 90%). The panel shows
     used and free memory, the largest free block, and ST-RAM and Fast RAM
     separately.
-  - **Network:** arrows light up for packets in (green) and out (amber).
+  - **Network:** two little computers. The left screen lights green while
+    packets come in, the right one orange while they go out.
+
+    ![Network icon: idle, receiving, sending, both (4x)](docs/img/tray-network-4x.png)
+
     The panel shows interfaces and packet and error counts. It needs a
     loaded `.xif` driver.
   - Click the clock for the date.
@@ -368,7 +372,9 @@ make DEFS=                 # without them: "Start" and the clock in the font
 - **Screenshots:** `aranym-shots.sh` boots ARAnyM headless with GoMiNT
   started from `xaaes.cnf`. It takes screenshots of the bar and menus, then
   restores `xaaes.cnf`. It uses `gomint-test.cnf` as the config.
-  `aranym-tray.sh` does the same for the four tray panels.
+  `aranym-tray.sh` does the same for the four tray panels, and
+  `aranym-net.sh` for the network icon idle, receiving, sending and both
+  (the test build forces the lights, since ARAnyM has no network here).
 - **Feature tests** (need a test build, `make DEFS="-DGOMAC_COPY -DSHOTS"`):
   - `aranym-shutdown.sh h|r|H|R`: Shut Down / Restart.
   - `aranym-shell.sh`: the Shell quick launch icon.
