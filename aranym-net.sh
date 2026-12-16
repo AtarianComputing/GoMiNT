@@ -1,6 +1,7 @@
 #!/bin/bash
 # Boot ARAnyM with a test build of GoMiNT (make DEFS="-DGOMAC_COPY -DSHOTS")
-# and screenshot the network tray icon: idle, receiving, sending, both
+# and screenshot the drive and network tray icons: drive light on, network
+# idle, receiving, sending, both
 # (the test build forces the lights; ARAnyM has no network here).
 # Restores xaaes.cnf and mint.cnf on exit.
 set -euo pipefail
@@ -35,6 +36,8 @@ xdotool key --window "$WIN" Return; sleep 4
 shot() { import -display :99 -window root /tmp/raw.png
          convert /tmp/raw.png -crop 640x480+192+144 +repage "$OUT/$1.png"; echo "shot $1"; }
 shot net-idle
+printf D > "$C/gomint/open.txt"; sleep 2; shot drive-on
+printf D > "$C/gomint/open.txt"; sleep 2
 for s in in out both; do printf N > "$C/gomint/open.txt"; sleep 2; shot "net-$s"; done
 printf N > "$C/gomint/open.txt"; sleep 1
 rm -f "$C/gomint/open.txt"

@@ -1910,6 +1910,7 @@ static void open_sub(short level, short i)
 #ifdef SHOTS
 static short shot_close;              /* test builds: close menu after n polls */
 static short shot_net = -1;          /* test builds: forced network lights */
+static short shot_io = -1;           /* test builds: forced drive light */
 #endif
 
 /* a live panel: run_menu rebuilds it every 250 ms and redraws what changed */
@@ -2417,7 +2418,7 @@ static void draw_cpu_label(short x, short y)
             draw_bits(tiny_digits[cpu_txt[i] - '0'], 5, x + 2 + i * 4, y + 5, ink);
 }
 
-/* activity lights: drive LED (read green, write red), network screens */
+/* activity lights: drive light (green on any disk access), network screens */
 static short led_off = NVDI_RGB(1, 2, 1);       /* drive LED off */
 
 static short led_pen(int on, short r, short g, short b, short c16)
@@ -2461,10 +2462,10 @@ static void draw_tray_slot(short i)
         else draw_art(tray_art[i], x + (MEMBAR_W - 16) / 2, y);
         break;
     case TR_DRIVE:
+        /* the light: dark green in the art, bright green on read or write */
         draw_art(tray_art[i], x, y);
-        rect_pen(x + 10, y + 8, 2, 2,
-                 st.io_led & 2 ? led_pen(1, 5, 1, 0, C_RED)
-                               : led_pen(st.io_led & 1, 0, 5, 0, C_GREEN));
+        if (st.io_led && tray_art[i] >= 0)
+            rect_pen(x + 11, y + 6, 2, 2, screen_pen(0, 5, 0, C_GREEN));
         break;
     default:
         /* two monitors: the back (left) screen lights green while packets
@@ -5844,6 +5845,8 @@ int main(void)
                     shot_close = 0;
                 } else if (c == 'N') {                 /* network lights: in, out, both, real */
                     shot_net = shot_net < 0 ? 1 : shot_net < 3 ? shot_net + 1 : -1;
+                } else if (c == 'D') {                 /* drive light: on, real */
+                    shot_io = shot_io < 0 ? 1 : -1;
                 }
             }
         }
@@ -5853,6 +5856,7 @@ int main(void)
             stats_tick();
 #ifdef SHOTS
             if (shot_net >= 0) st.net_led = shot_net;
+            if (shot_io >= 0) st.io_led = shot_io;
 #endif
             if (st.ticks == 0) shutdown_tick();
             if (st.ticks == 0) {                 /* once a second */

@@ -41,7 +41,7 @@ edits `mint.cnf` and `xaaes.cnf`.
 - **Tray:** a sunken well with four live utilities and the clock in a
   small bitmap font. They are sampled every 250 ms. Click one for a panel that
   keeps updating while it is open.
-  - **Drive:** its LED lights green on reads and red on writes. The panel
+  - **Drive:** its light flashes green on disk reads and writes. The panel
     has the Drives submenu and the KB read and written since GoMiNT started.
   - **CPU:** the tag shows the CPU from the `_CPU` cookie. The panel shows
     the load, a 48-second history graph, user and system time, the load
