@@ -41,7 +41,7 @@
 #include <sockios.h>
 
 #ifdef GOMAC_COPY
-#include "gomac_copy.h"      /* private: pixel copies from GoMac */
+#include "gomac_copy.h"      /* "Start" bitmap and clock font */
 #endif
 #include "gomint_art.h"      /* own pixel art */
 
@@ -2560,7 +2560,7 @@ static const char *const go_bits[GO_H] = {
     "..............#####....###....###....",
 };
 
-/* "Start" in the private build is the GoMac bitmap; other labels are text */
+/* "Start" is a bitmap (with GOMAC_COPY); other labels are text */
 static int start_bitmap(void)
 {
 #ifdef GOMAC_COPY

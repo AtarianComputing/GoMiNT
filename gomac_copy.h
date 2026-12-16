@@ -1,7 +1,7 @@
 /*
- * gomac_copy.h - PRIVATE: pixel copies taken from an ACTION GoMac 2.1.1
- * screenshot (reference/macos8/p20.png, 1024x768, Mac OS 8).
- * Never ship this file; builds without GOMAC_COPY fall back to VDI text.
+ * gomac_copy.h - the classic "Start" bitmap and the tray clock font,
+ * measured from an ACTION GoMac 2.1.1 screenshot (Mac OS 8, 1024x768).
+ * Builds without GOMAC_COPY draw both in the bar's font instead.
  *
  * '#' = black pixel, '.' = transparent.
  */

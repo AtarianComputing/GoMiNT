@@ -1,5 +1,5 @@
 # GoMiNT.  Targets 68020-68060 (Falcon, TT, Raven, ARAnyM).
-#   make                       private build: GoMac pixel copies (gomac_copy.h)
+#   make                       default build: "Start" bitmap and clock font (gomac_copy.h)
 #   make DEFS=                 release build: own art and VDI text only
 #   make CROSS=m68k-atari-mintelf-   with the GCC 13 mintelf toolchain
 CROSS  ?= m68k-atari-mint-

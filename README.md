@@ -1,6 +1,7 @@
 # GoMiNT
 
-A taskbar for FreeMiNT and XaAES, modelled on ACTION GoMac 2.1.1 for
+A taskbar for FreeMiNT and XaAES, modelled on
+[ACTION GoMac](https://macintoshgarden.org/apps/action-gomac-211) for
 classic Mac OS: a Start menu, quick launch icons, a button for every running
 program, live tray utilities and a clock, plus a settings window that also
 edits `mint.cnf` and `xaaes.cnf`.
@@ -23,27 +24,22 @@ edits `mint.cnf` and `xaaes.cnf`.
 
 ![The tray and clock, 3x](docs/img/bar-right-3x.png)
 
-The geometry is copied pixel for pixel from GoMac 2.1.1: the bar is 26 px
-high with 20 px buttons, and the grooves and grips sit in the same places.
-Screenshot diffs against GoMac show no differences in the edges, grooves,
-grips, the "Start" bitmap, the tray well or the clock font.
-
 - **Start button:** a 16x16 pixel-art mint leaf (`art/icons.txt`), in mint
   or sage green (`leaf =`), and the button text (`label =`):
   - `Go!` (the default) is drawn as bold italic pixel art with speed
     stripes;
-  - `Start` is GoMac's own bitmap in the private build;
+  - `Start` is a bitmap in the classic style;
   - anything else (`GoMiNT`, `MiNT`, your own, up to 15 characters) is
     drawn in the bar's font. The button grows to fit.
 - **Quick launch:** 16x16 icons, 18 px apart, from `quick =` lines. A click
   shows a short press, then launches.
-- **Task buttons:** one per running GEM app, with GoMac's button edges. The
+- **Task buttons:** one per running GEM app, with bevelled edges. The
   front app is pressed in and hidden apps are greyed.
   - Left click: bring the app to the front. Left-click the front app to
     hide it.
   - Right click: Bring to Front / Hide / Hide Others / Quit.
-- **Tray:** a sunken well with four live utilities and the clock in GoMac's
-  small tray font. They are sampled every 250 ms. Click one for a panel that
+- **Tray:** a sunken well with four live utilities and the clock in a
+  small bitmap font. They are sampled every 250 ms. Click one for a panel that
   keeps updating while it is open.
   - **Drive:** its LED lights green on reads and red on writes. The panel
     has the Drives submenu and the KB read and written since GoMiNT started.
@@ -249,7 +245,7 @@ A task button's icon is chosen in this order:
 `quick =` and `appicon =` lines can name icons from the files too.
 
 `icons/build_icons.py` builds `GMICONS.RSC` from the user's own icon
-collection in `icons/src/` (not part of the public release):
+collection in `icons/src/`:
 
 - `stic.rsc` (MagiC StIc minis) first, as they are;
 - `winicons.rsc` (made for XGEM): the white ring around each shape is
@@ -349,23 +345,23 @@ Both Atari and PC byte order load. If the small font is missing the normal
 one is used for both; if neither loads, the system font is used.
 `art/gemfnt.py` renders a proof sheet of any `.FNT` files.
 
-## Private and release builds
+## Builds
 
-`gomac_copy.h` holds the pixel copies taken from GoMac: the "Start" bitmap
-and the clock font. Only the private build uses it.
+`gomac_copy.h` holds the bitmap "Start" and clock font, used by the default
+build.
 
 ```
-make                       # private build: -DGOMAC_COPY
-make DEFS=                 # release build: own art, "Start" in the font
+make                       # default build: -DGOMAC_COPY
+make DEFS=                 # without them: "Start" and the clock in the font
 ```
 
 ## Building and testing
 
 - **Cygwin, gcc 4.6:** `make`
-- **WSL, the atari-workbench GCC 13:** `wsl-build.sh` builds the private
+- **WSL, the atari-workbench GCC 13:** `wsl-build.sh` builds the default
   build into `~/gomint/gomint.app`. `wsl-build.sh test` adds the test hooks
   the scripts below need, `wsl-build.sh release` builds the release build,
-  and `wsl-build.sh raven` packages the private build with its config,
+  and `wsl-build.sh raven` packages the default build with its config,
   catalogs, icons and fonts as `dist/gomint-raven.zip`.
 - **README screenshots:** `aranym-readme.sh` (test build) retakes every
   image in `docs/img`.
@@ -399,9 +395,8 @@ make DEFS=                 # release build: own art, "Start" in the font
 
 - The desktop work area isn't reduced yet, so fulled windows still extend
   under the bar.
-- Colours come from the stock NVDI palette. GoMac's #CCCCCC shows as
-  #CFCFCF in XaAES's NVDI palette.
-- Task buttons use the 8x16 system font; GoMac used Charcoal 12.
+- Colours come from the stock NVDI palette, so #CCCCCC grey shows as
+  #CFCFCF.
 - Disk activity counts Fread/Fwrite and block-cache traffic. Program
   loading through Pexec isn't counted.
 
@@ -409,7 +404,7 @@ make DEFS=                 # release build: own art, "Start" in the font
 
 Builds are published as GitHub releases of this repository: tag a version
 (`git tag v0.9 && git push origin v0.9`), then attach the zip from
-`wsl-build.sh raven` (private build) or a release build with
+`wsl-build.sh raven`:
 `gh release create v0.9 dist/gomint-raven.zip`. The repository is private,
 so its releases are seen only by people with access to it. `dist/` is not
 part of the tree.
