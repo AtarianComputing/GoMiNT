@@ -1,0 +1,91 @@
+# GoMiNT configuration
+# Looked for in: the current folder, $HOME/.gomint.cnf, $HOME/gomint.cnf,
+# then u:/etc/gomint.cnf.  Recent programs are kept in gomint.rec and recent
+# documents in gomint.doc next to it.
+#
+# The Start menu ([Start] and the sections below it) can also be built in
+# the settings window: Start > GoMiNT Settings... (just above Shut Down).
+# Saving there rewrites only the menu sections of this file (the old file
+# is kept as gomint.bak).
+
+position    = bottom      # bottom or top
+accessories = 0           # 1 = show desk accessories as task buttons
+clock       = 12          # 12 or 24
+label       = Go!         # Start button text: Go!, Start, GoMiNT, MiNT or your own
+leaf        = mint        # Start button leaf: mint or sage
+# GEM bitmap fonts (.FNT) for the bar, menus and panels: a full path, or a
+# file name looked up next to gomint.cnf and then in C:\GEMSYS.  If a font
+# can't be loaded, the system font is used.
+font       = JIBO09.FNT   # normal text (Jinnee Bold 9)
+font_small = JINN08.FNT   # panel details (Jinnee 8)
+banner      = GoMiNT      # vertical banner in the Start menu
+ontop       = 1           # keep the bar above all windows (XaAES WF_TOPMOST)
+documents   = 15          # how many recent documents to remember (1-30)
+
+# Settings window tabs for system files (CNF\*.CAT): GoMiNT reads and
+# changes these only when they are named here, or ticked "Edit with GoMiNT"
+# in their tab.  Saving there keeps the old file as MINT.BAK / XAAES.BAK.
+# manage = MiNT; XaAES
+
+# Quick launch, between Start and the task buttons:
+#   quick = icon | Label | target | arguments
+# icons: app terminal editor folder settings drive memory network leaf,
+# or any icon name from the icon files below (TERADESK, QED, VT52, CALC...)
+quick = TERADESK | TeraDesk | C:\TERADESK\DESKTOP.PRG
+quick = folder   | Apps     | C:\APPS\
+quick = VT52     | Shell    | U:\opt\GEM\toswin2\toswin2.app | -l
+quick = QED      | QED      | C:\QED\QED.APP
+
+# Icon files:  appicons = FILE.RSC   (up to 4 lines; default GMICONS.RSC)
+#   16x16 icons from GEM resource files, named by their icon text.  Looked
+#   for next to this file, then in C:\GEMSYS.  The best colour version for
+#   the screen is used (256, 16 or mono).
+# appicons = GMICONS.RSC
+
+# Task button icons:  appicon = program | icon
+#   program: a file name (QED.APP), a name without extension (QED) or a full
+#   path.  icon: one of ours or a name from the icon files.  Without a
+#   line here: the quick launch icon, then an icon named after the program
+#   (QED.APP -> QED), then the built-in defaults, then *.APP / *.ACC.
+# appicon = HIGHWIRE.APP | APP HWIRE
+
+# Menu entries:  item = Label | target | arguments
+#
+#   C:\PATH\APP.PRG     run a program (.PRG .APP .GTP .TOS .TTP .ACC)
+#   C:\PATH\FILE.TXT    open a document through the desktop (AV protocol)
+#   C:\PATH\FOLDER\     browse the folder as a live submenu (note the
+#                       trailing backslash); click the entry to open it
+#   @Name               submenu made of the [Name] section below
+#   #drives             built-in submenu: every drive
+#   #documents          built-in submenu: recently opened documents
+#   #apps               built-in submenu: recently used programs (#recent)
+#   #hideothers #showall #settings #about #quit #shutdown
+#   -                   separator
+
+[Start]
+item = Games        | D:\GAMES\
+item = Programs     | @Programs
+item = Drives       | #drives
+item = Documents    | #documents
+item = Recent Apps  | #apps
+item = Settings     | @Settings
+item = Find...      | C:\TOOLS\FIND.APP
+item = -
+item = Hide Others  | #hideothers
+item = Show All     | #showall
+item = Quit GoMiNT  | #quit
+item = -
+item = GoMiNT Settings... | #settings
+item = Shut Down... | #shutdown
+
+[Programs]
+item = TeraDesk     | C:\TERADESK\DESKTOP.PRG
+item = QED          | C:\QED\QED.APP
+item = Toswin2      | U:\opt\GEM\toswin2\toswin2.app
+item = -
+item = All Programs | C:\APPS\
+
+[Settings]
+item = Control Panel | C:\COPS\COPS.APP
+item = XaAES config  | C:\QED\QED.APP | C:\MINT\XAAES\XAAES.CNF
+item = About GoMiNT  | #about

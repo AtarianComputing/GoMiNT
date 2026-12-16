@@ -1,0 +1,31 @@
+# GoMiNT's own settings, for the GoMiNT tab of the settings window.
+# file = @self means GoMiNT's own gomint.cnf: always shown, and only the
+# lines before the first [section] (the Start menu has its own tab).
+# Saving these restarts GoMiNT so that everything takes effect.
+# The format is described in MINT.CAT.
+
+title  = GoMiNT
+file   = @self
+style  = key = value
+other  = quick;appicon;appicons
+
+[Start button]
+label       = choice Go!=Go!;Start=Start;GoMiNT=GoMiNT;MiNT=MiNT;*=Other... | Go! | Button text | The text on the Start button. The button grows to fit it.
+leaf        = choice mint=MiNT green;sage=Sage | mint | Leaf colour | The colour of the leaf on the Start button.
+banner      = text | GoMiNT | Menu banner | The vertical text down the left of the Start menu.
+
+[Taskbar]
+position    = choice bottom=Bottom;top=Top | bottom | Position | Which edge of the screen the bar sits on.
+ontop       = bool 1 0 | 1 | Keep above windows | Keep the bar above all windows (XaAES only).
+accessories = bool 1 0 | 0 | Show accessories | Give desk accessories their own task buttons.
+clock       = choice 12=12-hour;24=24-hour | 12 | Clock | 12-hour clock with AM/PM, or 24-hour.
+
+[Text]
+font        = path | JIBO09.FNT | Font | GEM .FNT font for the bar and menus, next to gomint.cnf or a full path. Without it GoMiNT uses the system font.
+font_small  = path | JINN08.FNT | Small font | GEM .FNT font for the panel details and help lines.
+
+[Menus]
+documents   = num 1 30 | 15 | Recent documents | How many documents the Documents menu remembers.
+
+[System files]
+manage      = text | | Edit with GoMiNT | Tabs whose files GoMiNT may change, as MiNT; XaAES. Ticking the box on a tab does the same.

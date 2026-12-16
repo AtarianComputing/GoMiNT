@@ -1,0 +1,35 @@
+# Demo config for the ARAnyM test drive
+position = bottom
+clock    = 12
+ontop    = 1
+
+# quick launch:  quick = icon | Label | target
+quick = app      | Dialogs     | C:\TEST\DIALOGS.PRG
+quick = folder   | Test folder | C:\TEST\
+quick = terminal | Shell       | U:\opt\GEM\toswin2\toswin2.app | -l
+quick = editor   | Editor      | C:\TEST\DEMO.PRG
+quick = settings | About       | #about
+quick = app      | DHST test   | C:\GOMINT\DHSTTEST.PRG
+[Start]
+item = Programs     | @Programs
+item = Test Folder  | C:\TEST\
+item = Drives       | #drives
+item = Documents    | #documents
+item = Recent Apps  | #apps
+item = Settings     | @Settings
+item = -
+item = Hide Others  | #hideothers
+item = Show All     | #showall
+item = -
+item = Shut Down... | #shutdown
+[Programs]
+item = Dialogs      | C:\TEST\DIALOGS.PRG
+item = Demo         | C:\TEST\DEMO.PRG
+item = -
+item = MiNT folder  | C:\MINT\
+[Settings]
+item = About GoMiNT | #about
+item = Quit GoMiNT  | #quit
+
+# task icon test: DEMO gets the settings icon
+appicon = DEMO | settings

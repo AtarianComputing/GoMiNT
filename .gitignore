@@ -1,0 +1,13 @@
+# build output
+*.app
+*.o
+__pycache__/
+# packaged builds go to GitHub releases, not the tree
+dist/
+# test screenshots (README images live in docs/img)
+shots/
+# Virtue's EULA forbids redistributing the font
+art/virtue-src/
+# left behind by settings tests
+*.bak
+*.tmp

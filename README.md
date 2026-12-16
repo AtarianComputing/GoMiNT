@@ -1,0 +1,415 @@
+# GoMiNT
+
+A taskbar for FreeMiNT and XaAES, modelled on ACTION GoMac 2.1.1 for
+classic Mac OS: a Start menu, quick launch icons, a button for every running
+program, live tray utilities and a clock, plus a settings window that also
+edits `mint.cnf` and `xaaes.cnf`.
+
+![GoMiNT on XaAES](docs/img/start-menu.png)
+
+- [The bar](#the-bar)
+- [The Start menu](#the-start-menu) and [Documents](#documents)
+- [The settings window](#the-settings-window): Start menu, GoMiNT, MiNT and
+  XaAES tabs
+- [Task icons](#task-icons)
+- [Configuration](#configuration-gomintcnf)
+- [Kernel patch](#kernel-patch-for-cpu-load-and-disk-activity),
+  [Shut Down](#shut-down-and-restart), [Fonts](#fonts)
+- [Building and testing](#building-and-testing), [Releases](#releases)
+
+## The bar
+
+![The left end of the bar, 3x](docs/img/bar-left-3x.png)
+
+![The tray and clock, 3x](docs/img/bar-right-3x.png)
+
+The geometry is copied pixel for pixel from GoMac 2.1.1: the bar is 26 px
+high with 20 px buttons, and the grooves and grips sit in the same places.
+Screenshot diffs against GoMac show no differences in the edges, grooves,
+grips, the "Start" bitmap, the tray well or the clock font.
+
+- **Start button:** a 16x16 pixel-art mint leaf (`art/icons.txt`), in mint
+  or sage green (`leaf =`), and the button text (`label =`):
+  - `Go!` (the default) is drawn as bold italic pixel art with speed
+    stripes;
+  - `Start` is GoMac's own bitmap in the private build;
+  - anything else (`GoMiNT`, `MiNT`, your own, up to 15 characters) is
+    drawn in the bar's font. The button grows to fit.
+- **Quick launch:** 16x16 icons, 18 px apart, from `quick =` lines. A click
+  shows a short press, then launches.
+- **Task buttons:** one per running GEM app, with GoMac's button edges. The
+  front app is pressed in and hidden apps are greyed.
+  - Left click: bring the app to the front. Left-click the front app to
+    hide it.
+  - Right click: Bring to Front / Hide / Hide Others / Quit.
+- **Tray:** a sunken well with four live utilities and the clock in GoMac's
+  small tray font. They are sampled every 250 ms. Click one for a panel that
+  keeps updating while it is open.
+  - **Drive:** its LED lights green on reads and red on writes. The panel
+    has the Drives submenu and the KB read and written since GoMiNT started.
+  - **CPU:** the tag shows the CPU from the `_CPU` cookie. The panel shows
+    the load, a 48-second history graph, user and system time, the load
+    average, processes and uptime.
+  - **Memory:** a bar showing RAM in use (red from 90%). The panel shows
+    used and free memory, the largest free block, and ST-RAM and Fast RAM
+    separately.
+  - **Network:** arrows light up for packets in (green) and out (amber).
+    The panel shows interfaces and packet and error counts. It needs a
+    loaded `.xif` driver.
+  - Click the clock for the date.
+
+  | CPU panel | Memory panel |
+  |---|---|
+  | ![CPU panel](docs/img/tray-cpu.png) | ![Memory panel](docs/img/tray-memory.png) |
+- **Task and quick launch icons from resource files:** see
+  [Task icons](#task-icons) below.
+- **Always on top:** on XaAES the bar uses `WF_TOPMOST`, so it floats above
+  every window and never takes keyboard focus. Use `ontop = 0` to turn this
+  off. The window is sized with `wind_calc`, so a theme's thin edge on
+  frameless windows lands off-screen and doesn't cover the bar.
+
+## The Start menu
+
+A cascading menu with a vertical **GoMiNT** banner (the bar's font turned
+90 degrees, on a MiNT green stripe), a small icon on each
+entry, ▸ arrows for submenus and a #3366CC highlight. Point at an entry to
+open its submenu, click to choose, and click outside or press Esc to close.
+
+| Target              | What it does                                             |
+|---------------------|----------------------------------------------------------|
+| `C:\APP\FOO.PRG`    | Runs the program, from inside its own folder              |
+| `C:\DOCS\X.TXT`     | Opens the document through the desktop (AV protocol)      |
+| `C:\GAMES\`         | Shows the folder as a live submenu. Clicking the entry itself opens it in the desktop |
+| `@Programs`         | A submenu built from the `[Programs]` section            |
+| `#drives`           | A submenu listing every drive, each one browsable        |
+| `#documents`        | Recently opened documents (see below)                    |
+| `#apps`             | The last 12 programs started from GoMiNT (`#recent` still works) |
+| `#settings`         | Opens the settings window                                |
+| `#hideothers` `#showall` `#about` `#quit` | Built-in commands             |
+| `#shutdown`         | Shut Down or Restart: every app is asked to quit, then MiNT halts or reboots |
+
+### Documents
+
+The Documents submenu lists the documents you opened recently, newest
+first; 15 by default (`documents = 1`..`30`). GoMiNT learns about a
+document in three ways:
+
+1. **From GoMiNT:** a document entry in the Start menu or a folder submenu,
+   or a program started with a document as its argument.
+2. **From the desktop:** when TeraDesk, Thing or jinnee opens a document, it
+   starts the program with the document's path. GoMiNT reads each new
+   program's command line from `u:\kern\<pid>\cmdline` and keeps every
+   argument that is an existing file but not a program.
+3. **From the program (DHST):** programs that support the Document History
+   protocol (QED, CAB, Papyrus, Texel, ST-Guide, HypView and others) report
+   each document they open, including through File > Open. GoMiNT installs
+   the `DHST` cookie and acts as the server, unless another server is
+   already running. Setting the cookie needs root.
+
+Choosing a document opens it with the program that opened it last; if that
+program is running, it gets the document through VA_START. Documents
+without a known program go to the desktop. **Clear Documents** at the end
+of the list empties it. The list is kept in `gomint.doc`.
+
+Not caught: a document the desktop hands to a program that is already
+running (VA_START from the desktop), when the program doesn't support DHST.
+
+![The Documents submenu](docs/img/documents.png)
+
+## The settings window
+
+**GoMiNT Settings...** (`#settings`, just above Shut Down in the default
+menu) opens a window with a tab for each part of the setup:
+
+- **Start Menu:** builds the Start menu.
+- **GoMiNT:** every other GoMiNT setting.
+- **MiNT** and **XaAES:** `mint.cnf` and `xaaes.cnf`, once you opt in.
+
+Tab (the key) moves to the next tab. **Save** writes every tab that
+changed; **Cancel** or the close box forgets the changes after asking.
+
+### Start Menu tab
+
+![The Start Menu tab](docs/img/settings-start-menu.png)
+
+- The outline shows the Start menu. Sections (submenus) show a triangle:
+  click it, or press → / ←, to show or hide what's inside.
+- **Add Program...**, **Add Document...** and **Add Folder...** use the file
+  selector, so the file can be on any drive. For a folder, open it in the
+  file selector and click OK. A folder becomes a live submenu.
+- **New Section** adds a submenu and asks for its name. **Add Built-in**
+  offers Drives, Documents, Recent Apps and the commands. **Add Separator**
+  adds a line.
+- New entries go after the selected one, or into the selected section when
+  it's open.
+- **Rename...** (or double click, or Return) changes the name, and for a
+  program its arguments.
+- **Move Up** / **Move Down**, or dragging an entry, moves it past its
+  neighbours, into an open section next to it, or out of the section it's
+  in. **Remove** (or Delete) removes the entry; removing a section that
+  holds entries asks first.
+- **Save** writes the menu into `gomint.cnf` and uses it straight away.
+  Only the `[Start]`/`[Name]` sections and `item =` lines are rewritten.
+  Every other line, comments included, is kept, and the old file is saved
+  as `gomint.bak`. Sections are named after their entries. Comments that
+  were inside the menu sections end up above the new menu.
+
+### GoMiNT tab
+
+![The GoMiNT tab](docs/img/settings-gomint.png)
+
+GoMiNT's own settings from `gomint.cnf`, grouped as Start button, Taskbar,
+Text, Menus and System files: button text, leaf colour, menu banner,
+position, always on top, accessories, the clock, fonts, how many documents
+to remember, and which system files GoMiNT may edit. It works like the MiNT
+and XaAES tabs below: **Change...** picks from a menu (the button text menu
+ends in **Other...** for your own) or asks for a value, and **Use Default**
+comments the line out. Quick launch and `appicon` lines are listed under
+Other lines.
+
+Saving restarts GoMiNT so that every setting, fonts and position included,
+takes effect at once. Only the lines before the first `[section]` belong to
+this tab; the Start menu after them is the Start Menu tab's.
+
+![Choosing the button text](docs/img/settings-gomint-label.png)
+
+### MiNT and XaAES tabs
+
+| MiNT | XaAES |
+|---|---|
+| ![The MiNT tab](docs/img/settings-mint.png) | ![The XaAES tab](docs/img/settings-xaaes.png) |
+
+The settings window has a tab for each catalog in GoMiNT's `CNF` folder:
+**MiNT** (`mint.cnf`) and **XaAES** (`xaaes.cnf`) to start with. They are
+**off by default**: a tab only explains itself until you tick **Edit with
+GoMiNT** on it. Until then GoMiNT doesn't read or write that file. The
+choice is saved in `gomint.cnf` as `manage = MiNT; XaAES`.
+
+When it's on, the tab lists the options the catalog knows, by section, each
+with a box:
+
+- A yes/no option's box is its value. Setting it back to its default
+  comments the line out with `#` instead of writing the default.
+- For other options the box says whether the file sets it; the value is on
+  the right. **Change...** (or a double click) picks from a menu or asks
+  for a number or text, and checks numbers against their range.
+- **Use Default** comments the option's line out.
+- **Other lines** lists every other line that does something (`exec`,
+  `sln`, `setenv`, `run`, `app_options`, options GoMiNT doesn't know), plus
+  commented-out lines of the commands the catalog names, so a line switched
+  off can be switched back on. Lines can be edited, added and removed.
+
+GoMiNT keeps the file as its lines and changes only those you change:
+comments, blank lines, order and unknown lines stay as they were. New lines
+go before `GEM=`/`INIT=` in `mint.cnf` and before the first `run` line in
+`xaaes.cnf`, or after the selected line under Other lines. Saving writes
+the old file as `MINT.BAK` / `XAAES.BAK` and offers to restart, since both
+files are read only at boot.
+
+![Changing a number](docs/img/settings-dialog.png)
+
+A catalog (`CNF/GOMINT.CAT`, `CNF/MINT.CAT`, `CNF/XAAES.CAT`) is a text
+file:
+
+```
+title  = MiNT                          tab name (also the manage = name)
+file   = ${SYSDIR}mint.cnf;C:\MINT\...   where the file is; first one found
+style  = KEY=value                     how new lines are written
+insert = GEM;INIT;echo                 new lines go before these
+other  = exec;sln;setenv;...           list their commented-out lines too
+[Kernel]                               a section
+KERN_SLICES = num 1 20 | 2 | Time slice | help text
+```
+
+Types: `bool ON OFF`, `num MIN MAX`, `choice v=Label;v=Label` (`*=Other...`
+asks for any text), `text`, `path`, `drives`. `file = @self` is GoMiNT's own
+`gomint.cnf`: always on, and only the lines before the first `[section]`.
+Another config file gets a tab from one more `.CAT` (up to six).
+`cnf/ref/` holds the FreeMiNT examples and parsers the catalogs were
+written from.
+
+### Task icons
+
+GoMiNT reads 16x16 icons from GEM resource files (`appicons = FILE.RSC`,
+default `GMICONS.RSC` next to `gomint.cnf`, then `C:\GEMSYS`). It parses
+the file itself rather than calling `rsrc_load`, and takes colour icons
+(`G_CICON`) and mono icons (`G_ICON`), each named by its icon text. It picks
+the deepest version that fits the screen (256, 16 or 2 colours) and turns
+its colour registers into VDI pens with the standard TOS/NVDI table.
+
+A task button's icon is chosen in this order:
+
+1. an `appicon =` line;
+2. the icon of the quick launch item that started the program;
+3. an icon named after the program (its AES name, or the file name without
+   extension: `QED.APP` -> `QED`);
+4. GoMiNT's built-in defaults (TosWin2, QED);
+5. `*.ACC` for accessories or `*.APP`, then GoMiNT's own "app".
+
+`quick =` and `appicon =` lines can name icons from the files too.
+
+`icons/build_icons.py` builds `GMICONS.RSC` from the user's own icon
+collection in `icons/src/` (not part of the public release):
+
+- `stic.rsc` (MagiC StIc minis) first, as they are;
+- `winicons.rsc` (made for XGEM): the white ring around each shape is
+  removed;
+- `mini.rsc`, `ashmini.rsc` (Jinnee minis);
+- `cicons.rsc` (48x48): programs without a mini get one shrunk 3:1, each
+  pixel taking the most common colour of its 3x3 block.
+
+An icon with a 256-colour version beats one without. Each icon is written
+in 256 and 16 colours and mono. `icons/proof/gmicons.png` shows them all;
+`icons/rsc.py FILE.RSC` lists a resource file's icons. `icons/nvdi-pal.txt`
+is the VDI palette read from XaAES with `test/paldump.c`.
+
+## Configuration (`gomint.cnf`)
+
+GoMiNT looks for `gomint.cnf` in its own folder, `$HOME/.gomint.cnf`,
+`$HOME/gomint.cnf` and `u:\etc\`. An older `gomint.inf` in the same places
+is still read; the first save from the settings window writes `gomint.cnf`
+and keeps the old file as `gomint.bak`.
+
+```
+label       = Go! | Start | GoMiNT | MiNT | any text   (Start button)
+banner      = GoMiNT                          (Start menu banner)
+font        = JIBO09.FNT                      (see Fonts)
+font_small  = JINN08.FNT
+position    = bottom | top
+accessories = 0 | 1
+clock       = 12 | 24
+ontop       = 1 | 0
+documents   = 15                              (recent documents, 1-30)
+manage      = MiNT; XaAES                     (config tabs GoMiNT may edit; default none)
+leaf        = mint | sage
+quick       = icon | Label | target | arguments
+appicon     = program | icon
+appicons    = FILE.RSC                        (up to 4; default GMICONS.RSC)
+item        = Label | target | arguments      (in [Start] or [Group] sections)
+```
+
+GoMiNT's own icon names are `app`, `terminal`, `editor`, `folder`,
+`settings`, `drive`, `memory`, `network` and `leaf`; any icon name from the
+icon files works too.
+
+## Pixel art
+
+All of GoMiNT's own art is in `art/icons.txt` as 16x16 character grids,
+using stock NVDI 256-colour pens (6x6x6 cube = `15 + 36r + 6g + b`).
+`python3 art/genart.py` checks the grids, writes `gomint_art.h` and renders
+`art/icons-preview.png`.
+
+## Kernel patch for CPU load and disk activity
+
+FreeMiNT's `u:\kern\stat` always reported zero CPU time: it read fields
+marked unused instead of the real `_usrtime` and `_systime`. It also has no
+I/O counters. `kernel/apply-kstat.py <freemint tree>` patches `sys/`:
+
+- `stat` reports real user, system and idle time. Idle is the time of
+  pid 0, the kernel's idle loop.
+- New `disk` line: reads and writes through the block cache (real disks).
+- New `file` line: Fread/Fwrite on files of real drives, on any filesystem
+  including hostfs.
+
+`kernel/build-kernel.sh` builds `mintara.prg` in the WSL workbench and
+installs it into ARAnyM, keeping the original as `mintara.prg.orig`.
+
+Without the patch, GoMiNT shows the 1-minute load average instead of the
+CPU load, and the drive panel says activity needs the patch. Memory and
+network work on a stock kernel.
+
+## Shut Down and Restart
+
+Start > Shut Down... asks Shut Down, Restart or Cancel (hold Shift on
+Restart for a cold boot). Then:
+
+1. GoMiNT asks the AES to send every application AP_TERM
+   (`shel_write(SWM_SHUTDOWN)`), so each can save its work.
+2. It waits until no applications are left. If none quits for 15 seconds,
+   it names them and asks: Wait, go ahead, or Cancel.
+3. It saves its own state and calls MiNT's `Shutdown()`. The kernel sends
+   SIGTERM to the remaining processes, closes all files, syncs and
+   unmounts the file systems, then powers off (or halts, on hardware that
+   can't switch itself off) or restarts.
+
+Only root may shut MiNT down; GoMiNT says so if the kernel refuses.
+Accessories aren't waited for. `aranym-shutdown.sh h|r` tests it in
+ARAnyM (`H`/`R` skip the "did not quit" question).
+
+## Fonts
+
+Bar, menu and panel text use GEM bitmap fonts (`.FNT`) that GoMiNT reads
+itself, so no GDOS is needed. Set them in `gomint.cnf`:
+
+    font       = JIBO09.FNT   # normal text (Jinnee Bold 9)
+    font_small = JINN08.FNT   # panel details (Jinnee 8)
+
+A bare file name is looked up next to `gomint.cnf`, then in `C:\GEMSYS`.
+Both Atari and PC byte order load. If the small font is missing the normal
+one is used for both; if neither loads, the system font is used.
+`art/gemfnt.py` renders a proof sheet of any `.FNT` files.
+
+## Private and release builds
+
+`gomac_copy.h` holds the pixel copies taken from GoMac: the "Start" bitmap
+and the clock font. Only the private build uses it.
+
+```
+make                       # private build: -DGOMAC_COPY
+make DEFS=                 # release build: own art, "Start" in the font
+```
+
+## Building and testing
+
+- **Cygwin, gcc 4.6:** `make`
+- **WSL, the atari-workbench GCC 13:** `wsl-build.sh` builds the private
+  build into `~/gomint/gomint.app`. `wsl-build.sh test` adds the test hooks
+  the scripts below need, `wsl-build.sh release` builds the release build,
+  and `wsl-build.sh raven` packages the private build with its config,
+  catalogs, icons and fonts as `dist/gomint-raven.zip`.
+- **README screenshots:** `aranym-readme.sh` (test build) retakes every
+  image in `docs/img`.
+- **Screenshots:** `aranym-shots.sh` boots ARAnyM headless with GoMiNT
+  started from `xaaes.cnf`. It takes screenshots of the bar and menus, then
+  restores `xaaes.cnf`. It uses `gomint-test.cnf` as the config.
+  `aranym-tray.sh` does the same for the four tray panels.
+- **Feature tests** (need a test build, `make DEFS="-DGOMAC_COPY -DSHOTS"`):
+  - `aranym-shutdown.sh h|r|H|R`: Shut Down / Restart.
+  - `aranym-shell.sh`: the Shell quick launch icon.
+  - `aranym-docs.sh`: the Documents list. It builds `test/dhsttest.c`, a
+    stand-in for another program: it sends DHST_ADD, and starts a program
+    with a document the way a desktop does.
+  - `aranym-settings.sh`: edits and saves the Start menu in the settings
+    window. `KEEP=1` boots with the saved file to check it reads back.
+  - `aranym-gomint.sh`: the GoMiNT tab: button text, clock, saving,
+    GoMiNT's restart, and opting in to the MiNT tab from there.
+  - `aranym-cnf.sh`: the MiNT and XaAES tabs. It backs up ARAnyM's real
+    `mint.cnf` and `xaaes.cnf`, edits and saves them, shows the changes,
+    then restores them.
+
+## Requirements
+
+- FreeMiNT with XaAES (MagiC works without always-on-top).
+- 256 colours. Fewer colours fall back to the 16 standard pens.
+- 68020-68060.
+- A desktop with AV support (TeraDesk, Thing, jinnee) for opening documents
+  and folders.
+
+## Known limitations
+
+- The desktop work area isn't reduced yet, so fulled windows still extend
+  under the bar.
+- Colours come from the stock NVDI palette. GoMac's #CCCCCC shows as
+  #CFCFCF in XaAES's NVDI palette.
+- Task buttons use the 8x16 system font; GoMac used Charcoal 12.
+- Disk activity counts Fread/Fwrite and block-cache traffic. Program
+  loading through Pexec isn't counted.
+
+## Releases
+
+Builds are published as GitHub releases of this repository: tag a version
+(`git tag v0.9 && git push origin v0.9`), then attach the zip from
+`wsl-build.sh raven` (private build) or a release build with
+`gh release create v0.9 dist/gomint-raven.zip`. The repository is private,
+so its releases are seen only by people with access to it. `dist/` is not
+part of the tree.

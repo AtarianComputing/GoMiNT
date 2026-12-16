@@ -1,0 +1,55 @@
+# GoMiNT option catalog for FreeMiNT's mint.cnf
+#
+# GoMiNT Settings shows a page for every *.CAT file in its CNF folder.
+#   title  = page name          file = where the file is (first one found;
+#   style  = KEY=value | key = value   (how new lines are written)
+#   insert = keywords that new lines go in front of (else: the end)
+#   other  = commands and keywords whose commented-out lines (#exec ...)
+#            are listed too, so they can be switched back on
+# Then [Sections] with one option per line:
+#   KEY = type | default | label | help
+# types: bool ON OFF | num MIN MAX | choice v=Label;v=Label | text | path |
+#        drives
+# Lines of the file that no option here covers are listed under
+# "Other lines", where they can be switched on and off, edited and added.
+
+title  = MiNT
+file   = ${SYSDIR}mint.cnf;C:\MINT\${MINT_VERSION}\mint.cnf;C:\MINT\1-19-CUR\mint.cnf;C:\MINT\mint.cnf;C:\MULTITOS\mint.cnf
+style  = KEY=value
+insert = GEM;INIT;echo
+other  = set;alias;cd;echo;exec;include;ren;setenv;sln
+
+[Kernel]
+KERN_SLICES         = num 1 20 | 2 | Time slice | How long (in 20 ms steps) a process may run before another gets its turn. Lower feels snappier, higher gives busy programs more speed.
+KERN_SECURITY_LEVEL = choice 0=Single user;1=Multi-user;2=Full protection | 0 | Security level | 0 suits a single-user Atari. 1 is for multi-user setups. 2 protects everything but many programs fail with it.
+KERN_MPFLAGS        = choice 0=Normal;1=Strict | 0 | Memory protection | Strict memory protection catches more faulty programs, but some old programs refuse to run.
+KERN_BIOSBUF        = bool YES NO | YES | Buffer BIOS output | Buffering makes BIOS screen and device output much faster. Turn it off only for a program that misbehaves with it.
+KERN_DEBUG_LEVEL    = num 0 9 | 1 | Debug messages | How much the kernel reports: 1 shows alerts only. Levels above 1 need a debug kernel.
+KERN_DEBUG_DEVNO    = choice 0=Printer;1=Serial port;2=Screen;3=MIDI;5=Raw screen | 2 | Debug output to | The BIOS device that receives debug messages.
+ALLOW_SETEXC        = bool YES NO | YES | Allow Setexc | Lets programs change exception vectors with Setexc(). Some old programs and drivers need it.
+KBD_AT_CAPS         = bool YES NO | NO | PC-style Caps Lock | Caps Lock behaves as on a PC keyboard.
+
+[Programs and memory]
+TPA_FASTLOAD   = bool YES NO | NO | Fast loading | Start every program without clearing its memory first. Faster, but a few programs expect cleared memory.
+TPA_INITIALMEM = num 0 1048576 | 1024 | Extra memory per program (KB) | Memory added to each new program on top of what it asks for. Keep it low on machines with 4 MB or less.
+PROC_MAXMEM    = num 0 2097152 | 0 | Memory limit per program (KB) | The most memory any one program may use. Leave it off for no limit.
+
+[Disks]
+FS_CACHE_SIZE       = num 32 65536 | 128 | Disk cache (KB) | Size of the kernel's disk cache. More cache means fewer disk reads.
+FS_CACHE_PERCENTAGE = num 1 100 | 5 | Cache for linear reads (%) | How much of the cache long sequential reads may fill.
+FS_WB_ENABLE        = drives | | Write-back cache drives | Drives whose writes are cached and written later. Faster, but data can be lost if the machine is switched off before it is written. No effect on TOS drives.
+FS_UPDATE           = num 1 3600 | 5 | Write cache every (seconds) | How often cached writes go to disk. Values under 4 are not recommended.
+FS_VFAT             = drives | | Long file names on | FAT drives that use VFAT long file names. Better not to use it on the boot drive if you also run TOS.
+FS_VFAT_LCASE       = bool YES NO | NO | Lower-case VFAT names | Show short names on VFAT drives in lower case.
+FS_NEWFATFS         = drives | | New FAT driver on | Drives that use the kernel's own FAT driver instead of TOS.
+FS_WRITE_PROTECT    = drives | | Write-protected drives | Drives that may only be read.
+FDC_HIDE_B          = bool YES NO | NO | Hide floppy B: | Removes drive B: on machines with one floppy drive, which stops "insert disk B:" requests.
+
+[Devices]
+GEMDOS_AUX = path | | Serial output file | Send GEMDOS serial (AUX:) output to this file instead.
+GEMDOS_CON = path | | Console output file | Send console (CON:) output to this file instead.
+GEMDOS_PRN = path | | Printer output file | Send printer (PRN:) output to this file instead.
+
+[Start-up]
+GEM  = path | | GEM to start | The AES started at the end of boot, normally XaAES: ${SYSDIR}xaaes/xaloader.prg. ROM starts the TOS AES.
+INIT = path | | Program instead of GEM | A program started at the end of boot when no GEM is set, for example a shell.

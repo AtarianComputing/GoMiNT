@@ -1,0 +1,68 @@
+# GoMiNT option catalog for XaAES's xaaes.cnf (format: see MINT.CAT)
+
+title  = XaAES
+file   = ${SYSDIR}xaaes\xaaes.cnf;C:\MINT\${MINT_VERSION}\xaaes\xaaes.cnf;C:\MINT\1-19-CUR\xaaes\xaaes.cnf;C:\MINT\xaaes\xaaes.cnf
+style  = key = value
+insert = run;shell
+other  = setenv;include;run;app_options;cancel;keyboards;filters;ctlalta_survivors;kill_wo_question;helpserver;widgets;resource;remap_cicons;set_rsc_palette;screendev;modecode;video
+
+[Look]
+atarinium_frame   = bool true false | false | Atarinium windows | Atarinium window frames: bevelled light grey with a pinstriped title bar.
+atarinium_dialogs = bool true false | true | Atarinium dialog controls | With Atarinium windows: buttons, checkboxes and radio buttons in the Atarinium style.
+magic_frame       = bool true false | false | MagiC 6 windows | Window frames in the style of MagiC 6.
+palette           = text | | Colour palette | A palette file from the pal folder in XaAES's folder, without .pal: nvdi is the standard NVDI palette, nvdi85 a darker copy for capture devices.
+back_col          = num 0 15 | | Desktop colour | The colour (0-15) of the desktop background when no desktop program draws one.
+gradients         = text | 0 | Gradients | Colour gradients in window and dialog parts on high and true colour screens: 1, or the name of a gradient file.
+textures          = text | 0 | Textures | Textures in window and dialog parts: 1, or the name of a texture folder.
+textures_cache    = bool true false | false | Cache textures | Keep converted textures in XaAES's cache folder. Delete the folder after changing textures or the palette.
+widget_auto_highlight = bool true false | false | Highlight window gadgets | Window gadgets light up under the mouse.
+
+[Fonts]
+font_id        = num 1 32767 | 1 | Font | The font ID of the system font. 1 is the built-in system font.
+standard_point = num 6 40 | 10 | Standard size | Point size of the normal text.
+medium_point   = num 6 40 | 9 | Medium size | Point size of medium text.
+small_point    = num 6 40 | 8 | Small size | Point size of small text.
+infoline_point = num 6 40 | 9 | Info line size | Point size of window info lines.
+xaw_point      = num 6 40 | 10 | XaAES window size | Point size of text in XaAES's own windows.
+
+[Menus]
+menubar     = choice 0=Off;1=Hideable;2=Always shown | 2 | Menu bar | Whether the menu bar can be hidden.
+menu_layout = choice 0=Long;1=Short | 0 | Menu bar layout | Short or long menu bar.
+menu_ontop  = bool 1 0 | 0 | Keep windows off the menu bar | Windows may not cover the menu bar.
+menu        = choice leave=Click, close on leave;pull=Pull down;push=Push | leave | Menu behaviour | How menus open and close.
+popup_timeout  = num 0 32000 | 10 | Submenu delay (ms) | How long the mouse must rest on an entry before its submenu opens.
+popout_timeout = num 0 32000 | 1000 | Submenu close delay (ms) | How long a submenu stays open after the mouse leaves it.
+popscroll   = num 0 100 | 0 | Scroll popups longer than | Popups with more entries than this get scroll arrows. 0: never.
+menupop_pids = bool true false | false | Show process IDs | The application list in the menu shows process IDs.
+
+[Mouse]
+dc_time     = num 10 200 | 50 | Double-click time | Time for a double click, in 5 ms steps: 50 = 250 ms.
+mp_timegap  = num 0 20 | 3 | Click debounce | Time after a button is released before a new click counts, in 5 ms steps. Raise it if worn buttons make extra clicks.
+lrmb_swap   = bool true false | false | Swap mouse buttons | Swap the left and right mouse buttons.
+vertical_wheel_amount   = num 1 20 | 1 | Wheel scroll lines | Lines scrolled for each step of the vertical wheel.
+horizontal_wheel_amount = num 1 20 | 1 | Side wheel scroll columns | Columns scrolled for each step of the horizontal wheel.
+vertical_wheel_id       = num 0 7 | 0 | Vertical wheel number | Which wheel scrolls up and down.
+horizontal_wheel_id     = num 0 7 | 1 | Horizontal wheel number | Which wheel scrolls sideways. Must differ from the vertical one.
+eiffel_support = bool true false | false | Eiffel keyboard wheel | Function keys above F10 from an Eiffel keyboard adapter act as wheel events.
+
+[Windows]
+leave_top_border = bool 1 0 | 0 | Windows above the screen top | Allow windows to be moved over the top edge of the screen. This crashes some VDIs.
+save_windows     = bool true false | false | Remember XaAES windows | Save the positions of XaAES's own windows when it quits.
+alert_windows    = choice 0xffff=In a window;0x0000=Not shown | 0xffff | System alerts | Show alerts from the kernel and other programs in a window.
+redraw_timeout   = num 0 32000 | 500 | Redraw timeout (ms) | How long XaAES waits for a busy program to redraw before drawing its windows grey. Slow machines need more.
+icnfy_width      = num 16 320 | 72 | Iconified window width | Width of iconified windows.
+icnfy_height     = num 16 320 | 72 | Iconified window height | Height of iconified windows.
+icnfy_orient     = choice 0=Columns from top left;1=Columns from top right;2=Rows from top left;3=Rows from bottom left | 3 | Iconified windows | Where iconified windows are placed.
+icnfy_bottom     = num 0 200 | 0 | Keep iconified windows above | Space kept free at the bottom of the screen, for example for GoMiNT's bar (26).
+icnfy_reorder_to = num 0 32000 | 0 | Rearrange iconified windows | Rearrange iconified windows after one is restored. 0: never.
+
+[System]
+focus       = text | shell | First program in front | The program that gets the keyboard after start-up. shell: the desktop.
+shell       = path | | Desktop | The desktop program XaAES starts, such as TeraDesk, Thing or jinnee.
+clipboard   = path | | Clipboard folder | The folder used as the clipboard.
+accpath     = path | | Accessory folder | The folder desk accessories are loaded from.
+launchpath  = path | | Launch folder | The folder XaAES's own file selector shows first when launching programs.
+lang        = text | | Language | The language code for XaAES's messages, for example en or de.
+usehome     = bool yes no | no | Search $HOME | Programs look for their files in $HOME too.
+naes_cookie = bool yes no | no | Pretend to be N.AES | Some programs only work on N.AES. This makes them run, but programs that rely on N.AES internals may crash.
+allow_setexc = choice -1=No change;0=Deny all;1=Deny trap changes;2=Allow all | -1 | Setexc for programs | Restrict which exception vectors programs started after XaAES may change.
