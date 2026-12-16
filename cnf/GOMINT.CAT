@@ -28,4 +28,5 @@ font_small  = path | JINN08.FNT | Small font | GEM .FNT font for the panel detai
 documents   = num 1 30 | 15 | Recent documents | How many documents the Documents menu remembers.
 
 [System files]
+autostart   = self run XaAES | | Start GoMiNT with XaAES | A run line in xaaes.cnf that starts this copy of GoMiNT, from wherever it is. The same box as on the XaAES tab.
 manage      = text | | Edit with GoMiNT | Tabs whose files GoMiNT may change, as MiNT; XaAES. Ticking the box on a tab does the same.

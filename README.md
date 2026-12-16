@@ -198,6 +198,14 @@ with a box:
   `sln`, `setenv`, `run`, `app_options`, options GoMiNT doesn't know), plus
   commented-out lines of the commands the catalog names, so a line switched
   off can be switched back on. Lines can be edited, added and removed.
+- **Start GoMiNT with XaAES** (on the GoMiNT tab under System files, and on
+  the XaAES tab under System) starts GoMiNT at boot from wherever this copy
+  is. Ticking it writes `run <path to GOMINT.APP>` into `xaaes.cnf`, or
+  switches an old `#run` line for GoMiNT back on with the current path;
+  unticking comments the line out. Both boxes are the same line. On the
+  GoMiNT tab it first asks to turn on Edit with GoMiNT for the XaAES tab if
+  that is off. `mint.cnf` can't do this: it runs before the AES is up, and
+  GoMiNT is a GEM program.
 
 GoMiNT keeps the file as its lines and changes only those you change:
 comments, blank lines, order and unknown lines stay as they were. New lines
@@ -222,7 +230,10 @@ KERN_SLICES = num 1 20 | 2 | Time slice | help text
 ```
 
 Types: `bool ON OFF`, `num MIN MAX`, `choice v=Label;v=Label` (`*=Other...`
-asks for any text), `text`, `path`, `drives`. `file = @self` is GoMiNT's own
+asks for any text), `text`, `path`, `drives`, and `self KEYWORD [TAB]`: a
+box for a `KEYWORD path` line that starts GoMiNT itself, in this tab's file
+or in the file of the tab named (`self run` in `XAAES.CAT`, `self run XaAES`
+in `GOMINT.CAT`). `file = @self` is GoMiNT's own
 `gomint.cnf`: always on, and only the lines before the first `[section]`.
 Another config file gets a tab from one more `.CAT` (up to six).
 `cnf/ref/` holds the FreeMiNT examples and parsers the catalogs were

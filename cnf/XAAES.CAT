@@ -57,6 +57,7 @@ icnfy_bottom     = num 0 200 | 0 | Keep iconified windows above | Space kept fre
 icnfy_reorder_to = num 0 32000 | 0 | Rearrange iconified windows | Rearrange iconified windows after one is restored. 0: never.
 
 [System]
+gomint_run  = self run | | Start GoMiNT with XaAES | A run line in xaaes.cnf that starts this copy of GoMiNT, from wherever it is.
 focus       = text | shell | First program in front | The program that gets the keyboard after start-up. shell: the desktop.
 shell       = path | | Desktop | The desktop program XaAES starts, such as TeraDesk, Thing or jinnee.
 clipboard   = path | | Clipboard folder | The folder used as the clipboard.

@@ -168,6 +168,7 @@ static char  opt_leaf[16] = "mint";     /* Start button leaf: mint or sage */
 static char  opt_font[128] = "JIBO09.FNT";        /* normal text: Jinnee Bold 9 */
 static char  opt_font_small[128] = "JINN08.FNT";  /* small text: Jinnee 8 */
 static char  cfg_path[256];                       /* gomint.cnf itself */
+static char  self_path[256];                      /* GOMINT.APP, as run lines name it */
 static char  cfg_dir[256];                        /* folder gomint.cnf came from */
 
 /* appicon = program | icon: which icon a running program's task button
@@ -3175,7 +3176,7 @@ static void ml_take(MLIST *m, short pos, MITEM *out)
 #define CP_MAXROWS 400
 #define CP_BOX     11                    /* checkbox */
 
-enum { CT_BOOL, CT_NUM, CT_CHOICE, CT_TEXT, CT_PATH, CT_DRIVES };
+enum { CT_BOOL, CT_NUM, CT_CHOICE, CT_TEXT, CT_PATH, CT_DRIVES, CT_SELF };
 enum { CR_HEAD, CR_OPT, CR_LINE };
 
 typedef struct {
@@ -3308,13 +3309,83 @@ static int cp_truthy(const char *v)
            !strcasecmp(v, "on") || strtol(v, NULL, 0) != 0;
 }
 
+static int cp_self_on(const CPAGE *p, short o);
+
 /* the box: a yes/no option's value, else whether the file sets it */
 static int cp_is_on(const CPAGE *p, short o)
 {
     char v[200];
-    int set = cp_get(p, o, v, sizeof v);
+    int set;
+    if (p->opt[o].type == CT_SELF) return cp_self_on(p, o);
+    set = cp_get(p, o, v, sizeof v);
     if (p->opt[o].type == CT_BOOL) return cp_truthy(set ? v : p->opt[o].def);
     return set;
+}
+
+/* "self KEYWORD" options: a "KEYWORD path" line that starts GoMiNT itself,
+ * such as xaaes.cnf's "run c:\gomint\gomint.app". act: the first one in
+ * use, com: the first commented out (any folder, by file name) */
+static CPAGE *cp_self_page(const CPAGE *p, short o);
+
+static void cp_self_find(const CPAGE *p, short o, short *act, short *com)
+{
+    short i;
+    int off;
+    char key[32], v[256], *e;
+    const char *val, *kw = p->opt[o].on;
+    *act = *com = -1;
+    if ((p = cp_self_page(p, o)) == NULL || !p->found) return;
+    for (i = 0; i < p->nline; i++) {
+        if (!cp_parse(p->line[i], &off, key, sizeof key, &val) ||
+            strcasecmp(key, kw)) continue;
+        cp_value(val, v, sizeof v);
+        if ((e = strpbrk(v, " \t")) != NULL) *e = 0;     /* the path, not its arguments */
+        if (strcasecmp(base_name(v), base_name(self_path))) continue;
+        if (!off) { if (*act < 0) *act = i; }
+        else if (*com < 0) *com = i;
+    }
+}
+
+static int cp_self_on(const CPAGE *p, short o)
+{
+    short a, c;
+    cp_self_find(p, o, &a, &c);
+    return a >= 0;
+}
+
+static int cp_insert(CPAGE *p, short at, const char *text);
+static void cp_replace(CPAGE *p, short i, const char *text);
+static void cp_comment(CPAGE *p, short i, int out);
+static short cp_anchor(const CPAGE *p);
+
+/* on: the old line comes back with this copy's path, or a new one goes in
+ * front of the others; off: every such line is commented out */
+static int cp_managed(const CPAGE *p);
+static void cp_manage_toggle(CPAGE *p);
+
+static void cp_self_toggle(CPAGE *p, short o)
+{
+    char t[300];
+    short a, c;
+    CPAGE *q = cp_self_page(p, o);
+    if (!q) return;
+    if (!cp_managed(q)) {            /* from another tab: that file isn't ours yet */
+        snprintf(t, sizeof t, "[2][This box changes the file of|the %.15s tab. Let GoMiNT|edit that file?][Allow|Cancel]", q->title);
+        if (form_alert(1, t) != 1) return;
+        cp_manage_toggle(q);
+    }
+    if (!q->found) {
+        form_alert(1, "[1][GoMiNT can't find that file.|See its tab.][ OK ]");
+        return;
+    }
+    cp_self_find(p, o, &a, &c);
+    if (a >= 0) {
+        do { cp_comment(q, a, 1); cp_self_find(p, o, &a, &c); } while (a >= 0);
+        return;
+    }
+    snprintf(t, sizeof t, "%s %s", p->opt[o].on, self_path);
+    if (c >= 0) cp_replace(q, c, t);
+    else cp_insert(q, cp_anchor(q), t);
 }
 
 /* ---- editing the lines ---------------------------------------------------- */
@@ -3477,6 +3548,12 @@ static void cp_add_opt(CPAGE *p, char *key, char *spec)
     } else if (!strncmp(w, "choice", 6)) {
         op->type = CT_CHOICE;
         op->choices = xstrdup(trim(w + 6));
+    } else if (!strncmp(w, "self", 4)) {   /* "self run": a line that starts GoMiNT */
+        op->type = CT_SELF;
+        char tab[16] = "";
+        strcpy(op->on, "run");
+        sscanf(w + 4, "%7s %15s", op->on, tab);
+        if (*tab) op->choices = xstrdup(tab);   /* "self run XaAES": that tab's file */
     } else if (!strncmp(w, "path", 4)) op->type = CT_PATH;
     else if (!strncmp(w, "drives", 6)) op->type = CT_DRIVES;
     else op->type = CT_TEXT;
@@ -3584,6 +3661,16 @@ static void cp_free_all(void)
 }
 
 static int cp_managed(const CPAGE *p) { return p->self || cp_inlist(opt_manage, p->title); }
+
+/* the page whose file a "self" option changes: its own, or the tab it names */
+static CPAGE *cp_self_page(const CPAGE *p, short o)
+{
+    short k;
+    if (!p->opt[o].choices) return (CPAGE *)p;
+    for (k = 0; k < ncpage; k++)
+        if (!strcasecmp(cpage[k]->title, p->opt[o].choices)) return cpage[k];
+    return NULL;
+}
 
 static CPAGE *cp_self(void)              /* the GoMiNT tab, if it has one */
 {
@@ -3804,6 +3891,7 @@ static void cp_shown(const CPAGE *p, short o, char *b, size_t n, int *set)
 {
     const COPT *op = &p->opt[o];
     char v[200];
+    if (op->type == CT_SELF) { *set = cp_self_on(p, o); snprintf(b, n, "%s", *set ? "Yes" : "No"); return; }
     *set = cp_get(p, o, v, sizeof v);
     if (!*set) snprintf(v, sizeof v, "%s", op->def);
     if (op->type == CT_BOOL) { snprintf(b, n, "%s", cp_truthy(v) ? "Yes" : "No"); return; }
@@ -3886,7 +3974,7 @@ static void cp_change(CPAGE *p, short o, short mx, short my)
 {
     COPT *op = &p->opt[o];
     char v[200], title[64], a[120];
-    if (op->type == CT_BOOL) { cp_toggle_opt(p, o); return; }
+    if (op->type == CT_BOOL || op->type == CT_SELF) { cp_toggle_opt(p, o); return; }
     if (!cp_get(p, o, v, sizeof v)) snprintf(v, sizeof v, "%s", op->def);
     if (op->type == CT_CHOICE && op->choices) {
         MLIST *m = calloc(1, sizeof(MLIST));
@@ -3958,6 +4046,7 @@ static void cp_toggle_opt(CPAGE *p, short o)
 {
     COPT *op = &p->opt[o];
     short a, c;
+    if (op->type == CT_SELF) { cp_self_toggle(p, o); return; }
     if (op->type == CT_BOOL) {
         int now = !cp_is_on(p, o);
         if (*op->def && cp_truthy(op->def) == now) cp_unset(p, o);   /* the default */
@@ -4494,7 +4583,7 @@ static void cp_draw_list(void)
             cur_font = &font_small;
             vw = text_width(v);
             if (vw > w / 2 - 8) vw = w / 2 - 8;
-            if (p->opt[cr->ref].type != CT_BOOL)
+            if (p->opt[cr->ref].type != CT_BOOL && p->opt[cr->ref].type != CT_SELF)
                 gtext_fit(x0 + w - 4 - vw, y + (S_ROW - s_small_h()) / 2, v, vw,
                           hi ? C_WHITE : set ? C_BLACK : C_LBLACK, 0);
             else vw = 0;
@@ -4523,6 +4612,13 @@ static void cp_draw_list(void)
         else if (!p->found) snprintf(st, sizeof st, "Add the file's location to the file = line of the catalog in GoMiNT's CNF folder.");
         else if (cr && cr->kind == CR_OPT) {
             const COPT *op = &p->opt[cr->ref];
+            if (op->type == CT_SELF)
+            {
+                CPAGE *q = cp_self_page(p, cr->ref);
+                snprintf(st, sizeof st, "%s  This copy: %s%s", op->help, self_path,
+                         !q ? "  (No such tab.)" : cp_managed(q) ? "" : "  Ticking it lets GoMiNT edit that file.");
+            }
+            else
             snprintf(st, sizeof st, "%s%s%s%s", op->help, *op->def ? "  Default: " : "",
                      op->type == CT_BOOL ? (cp_truthy(op->def) ? "Yes." : "No.") : op->def,
                      *op->def && op->type != CT_BOOL ? "." : "");
@@ -4621,7 +4717,12 @@ static void cp_button(short b)
     switch (b) {
     case SB_PROG: cp_toggle(p); break;
     case SB_DOC:  cp_change_sel(p, s_btn[b].g_x, s_btn[b].g_y + s_btn[b].g_h); break;
-    case SB_FOLDER: if (r && r->kind == CR_OPT) cp_unset(p, r->ref); break;
+    case SB_FOLDER:
+        if (r && r->kind == CR_OPT) {
+            if (p->opt[r->ref].type == CT_SELF) { if (cp_self_on(p, r->ref)) cp_self_toggle(p, r->ref); }
+            else cp_unset(p, r->ref);
+        }
+        break;
     case SB_SECTION: cp_add_line(p); break;
     case SB_BUILTIN: cp_remove_line(p); break;
     }
@@ -5779,6 +5880,13 @@ int main(void)
         return 1;
     }
     load_config();
+    {   /* where this copy runs from, for "run" lines in xaaes.cnf */
+        char cmd[256], tail[128];
+        cmd[0] = 0;
+        if (!shel_read(cmd, tail)) cmd[0] = 0;
+        if (cmd[0] && cmd[1] == ':') norm_path(cmd, self_path, sizeof self_path);
+        else snprintf(self_path, sizeof self_path, "%sgomint.app", cfg_dir);
+    }
     font_find(&font_normal, opt_font);
     font_find(&font_small, opt_font_small);
     if (!font_small.data) font_small = font_normal;   /* one font for both */
