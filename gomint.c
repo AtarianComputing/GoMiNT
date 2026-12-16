@@ -1134,6 +1134,38 @@ static void gtext_fit(short x, short y, const char *s, short maxw, short c, int 
 }
 
 /* ---- 12x12 icons, drawn with VDI ------------------------------------ */
+static void rect_pen(short x, short y, short w, short h, short p);
+static short art_pen(char ch);
+
+/* the Shut Down power symbol: 12x13, anti-aliased in three greys
+ * (3 #333, 6 #666, 9 #999), drawn from one row above the icon box */
+static const char *const power_bits[13] = {
+    ".....33.....",
+    "...6.33.6...",
+    "..33.33.33..",
+    ".333.33.333.",
+    "633..33..336",
+    "639..66..936",
+    "33........33",
+    "63........36",
+    "669......966",
+    "963......369",
+    ".9639..9369.",
+    "..96333369..",
+    "....9669....",
+};
+
+static void draw_power(short x, short y, int hilite)
+{
+    short r, c;
+    for (r = 0; r < 13; r++)
+        for (c = 0; c < 12; c++) {
+            char ch = power_bits[r][c];
+            if (ch == '.' || (ch == '9' && (hilite || planes < 4))) continue;
+            rect_pen(x + c, y - 1 + r, 1, 1, hilite ? pen(C_WHITE) : art_pen(ch));
+        }
+}
+
 static void draw_icon(short icon, short x, short y, int hilite)
 {
     short p[8];
@@ -1177,9 +1209,7 @@ static void draw_icon(short icon, short x, short y, int hilite)
         line(x + 6, y + 6, x + 9, y + 6, ink);
         break;
     case IC_SHUT:                                /* power symbol */
-        vsl_color(vh, pen(hilite ? C_WHITE : C_RED));
-        v_arc(vh, x + 6, y + 6, 5, 1200, 600);
-        line(x + 6, y, x + 6, y + 6, hilite ? C_WHITE : C_RED);
+        draw_power(x, y, hilite);
         break;
     case 100:                                    /* Start logo: 4 tiles */
         fill(x, y, 6, 6, C_RED);       fill(x + 7, y, 6, 6, C_GREEN);
