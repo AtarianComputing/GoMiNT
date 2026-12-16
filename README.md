@@ -49,7 +49,7 @@ edits `mint.cnf` and `xaaes.cnf`.
   - **Memory:** a bar showing RAM in use (red from 90%). The panel shows
     used and free memory, the largest free block, and ST-RAM and Fast RAM
     separately.
-  - **Network:** two little computers. The left screen lights green while
+  - **Network:** two computers. The left screen lights green while
     packets come in, the right one orange while they go out.
 
     ![Network icon: idle, receiving, sending, both (4x)](docs/img/tray-network-4x.png)

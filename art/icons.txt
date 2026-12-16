@@ -4,6 +4,7 @@
 #  O #030 d #063 D #393 L #6C3 l #9F6 v #CF9           (mint greens)
 #  B #36C b #09F f #CCF F #99F p #66C P #336           (blues / lavender)
 #  y #FFC Y #FF0 r #C00 G #0C0 k #FC9 c #0CC
+#  s #060 (network screens)  q #CFC
 
 @ leaf
 ...........OOOO.
@@ -150,22 +151,22 @@
 ................
 
 @ network
-.########.......
-.#OOOOOO#.......
-.#OOOOOO#.......
-.#OOOOOO#.......
-.#OOOOOO#.......
-.#OOOO##########
-.######OOOOOOOO#
-3wwwww#OOOOOOOO#
-3wGwww#OOOOOOOO#
-3######OOOOOOOO#
-......#OOOOOOOO#
-......##########
-.....#wwwwwwwww#
-.....#wGwwwwww7#
-.....###########
-................
+..7777777.......
+.7######7#......
+.7#sssss7#333...
+.7#sssss7#..3...
+.7#sssss7#..3...
+.6666667777777..
+.333337######7#.
+7eqeee7#sssss7#.
+79G9997#sssss7#.
+.333337#sssss7#.
+......7#sssss7#.
+......6666666639
+......333333339#
+.....7eqeeeeee7#
+.....79G99999963
+......333333333.
 
 @ leaf-sage
 ...........aaaa.

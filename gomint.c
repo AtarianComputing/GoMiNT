@@ -2102,7 +2102,7 @@ static short art_pen(char ch)
         if (art_pal[i].ch == ch) {
             if (planes >= 8) return art_pal[i].pen256;
             if (planes >= 4) return art_pal[i].pen16;
-            return ch == 'w' || ch == 'e' || ch == 'f' || ch == 'y' || ch == 'v' ? C_WHITE : C_BLACK;
+            return ch == 'w' || ch == 'e' || ch == 'f' || ch == 'y' || ch == 'v' || ch == 'q' ? C_WHITE : C_BLACK;
         }
     return C_BLACK;
 }
@@ -2471,16 +2471,8 @@ static void draw_tray_slot(short i)
          * come in, the front (right) one orange while they go out */
         draw_art(tray_art[i], x, y);
         if (tray_art[i] < 0) break;
-        if (st.net_led & 1) {
-            short p = screen_pen(0, 5, 0, C_GREEN);
-            rect_pen(x + 2, y + 1, 6, 4, p);
-            rect_pen(x + 2, y + 5, 4, 1, p);
-            if (planes >= 8) rect_pen(x + 2, y + 1, 2, 1, NVDI_RGB(3, 5, 3));
-        }
-        if (st.net_led & 2) {
-            rect_pen(x + 7, y + 6, 8, 5, screen_pen(5, 3, 0, C_YELLOW));
-            if (planes >= 8) rect_pen(x + 7, y + 6, 2, 1, NVDI_RGB(5, 5, 3));
-        }
+        if (st.net_led & 1) rect_pen(x + 3, y + 2, 5, 3, screen_pen(0, 5, 0, C_GREEN));
+        if (st.net_led & 2) rect_pen(x + 8, y + 7, 5, 4, screen_pen(5, 3, 0, C_YELLOW));
         break;
     }
 }
