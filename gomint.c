@@ -147,6 +147,7 @@ static short ap_id, vh, win = -1;
 static short wchar, hchar, wbox, hbox;
 static short scr_w, scr_h, planes;
 static short bx, by, bw, bh;            /* bar rectangle */
+static short bar_hidden, hide_ticks;     /* auto-hide: down to a strip; ticks until it goes */
 static short can_rotate;                /* VDI can draw 90 degree text */
 
 static TASK  tasks[MAX_TASKS];
@@ -162,7 +163,7 @@ static MLIST docs;                      /* documents, newest first */
 static char  doc_file[256];
 static short opt_ndocs = 15;
 
-static int   opt_top = 0, opt_acc = 0, opt_24h = 0, opt_ontop = 1;
+static int   opt_top = 0, opt_acc = 0, opt_24h = 0, opt_ontop = 1, opt_autohide = 0;
 static char  opt_label[16] = "Go!";       /* Start button text */
 static char  opt_leaf[16] = "mint";     /* Start button leaf: mint or sage */
 static char  opt_font[128] = "JIBO09.FNT";        /* normal text: Jinnee Bold 9 */
@@ -501,6 +502,7 @@ static void load_config(void)
             else if (!strcasecmp(key, "font_small")) strncpy(opt_font_small, val, sizeof opt_font_small - 1);
             else if (!strcasecmp(key, "banner"))   strncpy(opt_banner, val, sizeof opt_banner - 1);
             else if (!strcasecmp(key, "ontop"))    opt_ontop = atoi(val) != 0;
+            else if (!strcasecmp(key, "autohide")) opt_autohide = atoi(val) != 0;
             else if (!strcasecmp(key, "manage")) {   /* "MiNT; XaAES" */
                 char *c;
                 snprintf(opt_manage, sizeof opt_manage, "%s", val);
@@ -2774,7 +2776,7 @@ static void redraw_slot(short i)
     GRECT r, scr;
     short clip[4], mx, my, mb, ks, hide;
 
-    if (win < 0) return;
+    if (win < 0 || bar_hidden) return;
     scr.g_x = scr.g_y = 0; scr.g_w = scr_w; scr.g_h = scr_h;
     graf_mkstate(&mx, &my, &mb, &ks);        /* hide the mouse only if near */
     hide = mx + 16 >= area->g_x && mx - 16 < area->g_x + area->g_w &&
@@ -5887,6 +5889,48 @@ static int open_window(void)
     return 1;
 }
 
+/* the desktop work area without the bar, so fulled windows stop at it.
+ * Needs XaAES with xaaes/apply-workarea.py; stock XaAES refuses the call
+ * and nothing changes. */
+static GRECT desk0;
+static short desk_reserved;
+
+static void reserve_desk(int on)
+{
+    if (on) {
+        short x = desk0.g_x, y = desk0.g_y, w = desk0.g_w, h = desk0.g_h;
+        if (opt_top) { short y2 = y + h; y = by + bh; h = y2 - y; }
+        else h = by - y;
+        desk_reserved = wind_set(0, WF_WORKXYWH, x, y, w, h) != 0;
+    } else if (desk_reserved) {
+        wind_set(0, WF_WORKXYWH, -1, -1, -1, -1);
+        desk_reserved = 0;
+    }
+}
+
+/* auto-hide: the window shrinks to a 2 px strip at the bar's screen edge
+ * (under the menu bar for a top bar) and grows back when the mouse
+ * touches it */
+static void strip_rect(GRECT *r)
+{
+    r->g_x = bx; r->g_w = bw; r->g_h = 2;
+    r->g_y = opt_top ? by : scr_h - 2;
+}
+
+static void bar_place(int hide)
+{
+    GRECT r;
+    short ox, oy, ow, oh;
+    if (hide) strip_rect(&r);
+    else { r.g_x = bx; r.g_y = by; r.g_w = bw; r.g_h = bh; }
+    if (!wind_calc(WC_BORDER, 0, r.g_x, r.g_y, r.g_w, r.g_h, &ox, &oy, &ow, &oh) || ow <= 0) {
+        ox = r.g_x; oy = r.g_y; ow = r.g_w; oh = r.g_h;
+    }
+    bar_hidden = (short)hide;
+    hide_ticks = 0;
+    wind_set(win, WF_CURRXYWH, ox, oy, ow, oh);
+}
+
 int main(void)
 {
     short msg[8], ev, mx, my, mb, ks, kr, nc;
@@ -5926,6 +5970,7 @@ int main(void)
     av_init();
     update_clock_text();
     scan_tasks();
+    wind_get(0, WF_WORKXYWH, &desk0.g_x, &desk0.g_y, &desk0.g_w, &desk0.g_h);
     if (!open_window()) {
         form_alert(1, "[3][GoMiNT: no window available][ OK ]");
         v_clsvwk(vh);
@@ -5934,14 +5979,34 @@ int main(void)
     }
     graf_mouse(ARROW, NULL);
     layout();
+    if (opt_autohide) hide_ticks = 16;       /* show it for 2 s, then hide */
+    else reserve_desk(1);
 
     while (!quit && !restart_me) {
+        /* auto-hide watches the mouse every 125 ms (XaAES sends mouse
+         * rectangle events only to the program in front, which the bar
+         * never is); the meters still tick every 250 ms */
+        int tick = 1;
         ev = evnt_multi(MU_MESAG | MU_BUTTON | MU_TIMER | MU_KEYBD,
                         0x101, 3, 0,             /* any button down: with bit 8
                                                   * set the event is
                                                   * (buttons & 3) != 0 */
                         0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                        msg, 250L, &mx, &my, &mb, &ks, &kr, &nc);
+                        msg, opt_autohide ? 125L : 250L, &mx, &my, &mb, &ks, &kr, &nc);
+        if ((ev & MU_TIMER) && opt_autohide) {
+            static short half;
+            GRECT sr;
+            short qx, qy, qb, qk;
+            tick = (half ^= 1);
+            graf_mkstate(&qx, &qy, &qb, &qk);
+            strip_rect(&sr);
+            if (bar_hidden) {
+                if (in_rect(qx, qy, &sr)) bar_place(0);
+            } else if (qx >= bx && qx < bx + bw && qy >= by && qy < by + bh) {
+                if (hide_ticks < 16) hide_ticks = 0;     /* back on the bar */
+            } else if (!hide_ticks) hide_ticks = 4;      /* gone: hide in 0.5 s */
+            else if (--hide_ticks == 0) bar_place(1);
+        }
 
         if (ev & MU_MESAG) {
             switch (msg[0]) {
@@ -6049,11 +6114,25 @@ int main(void)
                     shot_net = shot_net < 0 ? 1 : shot_net < 3 ? shot_net + 1 : -1;
                 } else if (c == 'D') {                 /* drive light: on, real */
                     shot_io = shot_io < 0 ? 1 : -1;
+                } else if (c == 'W') {                 /* log the desktop work area */
+                    short wx, wy, ww, wh;
+                    FILE *lf;
+                    wind_get(0, WF_WORKXYWH, &wx, &wy, &ww, &wh);
+                    if ((lf = fopen("c:\\gomint\\launch.log", "a")) != NULL) {
+                        { short qx, qy, qb, qk; graf_mkstate(&qx, &qy, &qb, &qk); fprintf(lf, "workarea %d %d %d %d reserved %d hidden %d mouse %d,%d find %d win %d\n", wx, wy, ww, wh, desk_reserved, bar_hidden, qx, qy, wind_find(qx, qy), win); }
+                        {   /* the top window's largest size */
+                            short th, o, d, fx, fy, fw, fh;
+                            if (wind_get(0, WF_TOP, &th, &o, &d, &d) && th > 0 &&
+                                wind_get(th, WF_FULLXYWH, &fx, &fy, &fw, &fh))
+                                fprintf(lf, "top %d full %d %d %d %d\n", th, fx, fy, fw, fh);
+                        }
+                        fclose(lf);
+                    }
                 }
             }
         }
 #endif
-        if (ev & MU_TIMER) {
+        if ((ev & MU_TIMER) && tick) {
             short io = st.io_led, net = st.net_led, mem = mem_pct(st.mem_total, st.mem_free);
             stats_tick();
 #ifdef SHOTS
@@ -6081,6 +6160,7 @@ int main(void)
 
     dhst_exit();
     settings_close(0);
+    reserve_desk(0);
     wind_close(win);
     wind_delete(win);
     v_clsvwk(vh);

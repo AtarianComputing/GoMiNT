@@ -67,6 +67,15 @@ edits `mint.cnf` and `xaaes.cnf`.
   every window and never takes keyboard focus. Use `ontop = 0` to turn this
   off. The window is sized with `wind_calc`, so a theme's thin edge on
   frameless windows lands off-screen and doesn't cover the bar.
+- **Room for the bar:** with the XaAES patch
+  ([below](#xaaes-patch-the-desktop-work-area)) GoMiNT takes its strip out
+  of the desktop work area, so fulled windows stop above the bar (below it
+  with `position = top`).
+- **Auto-hide** (`autohide = 1`, Hide automatically on the GoMiNT tab): the
+  bar shrinks to a 2 px line at the screen edge two seconds after start and
+  half a second after the mouse leaves it, and comes back when the mouse
+  touches the line. It leaves the work area alone, so windows can use the
+  whole screen; the meters stop drawing while it's hidden.
 
 ## The Start menu
 
@@ -160,7 +169,7 @@ changed; **Cancel** or the close box forgets the changes after asking.
 
 GoMiNT's own settings from `gomint.cnf`, grouped as Start button, Taskbar,
 Text, Menus and System files: button text, leaf colour, menu banner,
-position, always on top, accessories, the clock, fonts, how many documents
+position, always on top, auto-hide, accessories, the clock, fonts, how many documents
 to remember, and which system files GoMiNT may edit. It works like the MiNT
 and XaAES tabs below: **Change...** picks from a menu (the button text menu
 ends in **Other...** for your own) or asks for a value, and **Use Default**
@@ -290,6 +299,7 @@ position    = bottom | top
 accessories = 0 | 1
 clock       = 12 | 24
 ontop       = 1 | 0
+autohide    = 0 | 1
 documents   = 15                              (recent documents, 1-30)
 manage      = MiNT; XaAES                     (config tabs GoMiNT may edit; default none)
 leaf        = mint | sage
@@ -330,6 +340,25 @@ installs it into ARAnyM, keeping the original as `mintara.prg.orig`.
 Without the patch, GoMiNT shows the 1-minute load average instead of the
 CPU load, and the drive panel says activity needs the patch. Memory and
 network work on a stock kernel.
+
+## XaAES patch: the desktop work area
+
+Stock XaAES gives programs no way to change the desktop work area, so
+fulled windows cover a taskbar. `xaaes/apply-workarea.py <freemint tree>`
+patches `xaaes/src.km/`:
+
+- `wind_set(0, WF_WORKXYWH, x, y, w, h)` makes the desktop work area that
+  rectangle (within the area below the menu bar); `-1, -1, -1, -1` gives it
+  back, and so does the program quitting or crashing.
+- `wind_get(0, WF_WORKXYWH)` returns it, new windows get it as their
+  largest size, and the largest size of open windows is cut down to it, so
+  fulled windows stop at the bar.
+- Stock XaAES refuses the call, so a program can tell whether it worked.
+
+GoMiNT reserves its bar at start (not with auto-hide) and gives the area
+back when it quits. `xaaes/build-xaaes.sh` builds XaAES in the WSL
+workbench and installs it into ARAnyM, keeping the original as
+`xaaes.km.orig` (`build-xaaes.sh restore` puts it back).
 
 ## Shut Down and Restart
 
@@ -412,8 +441,8 @@ make DEFS=                 # without them: "Start" and the clock in the font
 
 ## Known limitations
 
-- The desktop work area isn't reduced yet, so fulled windows still extend
-  under the bar.
+- The desktop work area is only reduced with the XaAES patch below; on a
+  stock XaAES fulled windows still extend under the bar.
 - Colours come from the stock NVDI palette, so #CCCCCC grey shows as
   #CFCFCF.
 - Disk activity counts Fread/Fwrite and block-cache traffic. Program
