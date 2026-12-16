@@ -1971,7 +1971,7 @@ static void refresh_panel(void)
 
 static int run_menu(MLIST *root, short x, short y, int banner, MITEM *out)
 {
-    short ev, mx, my, mb, ks, kr, nc, msg[8], live = 0;
+    short ev, mx, my, mb, ks, kr, nc, msg[8], live = 0, ex, ey, eb;
     int   prev_down = 0, chosen = 0, done = 0;
 
     wind_update(BEG_UPDATE);
@@ -1986,9 +1986,11 @@ static int run_menu(MLIST *root, short x, short y, int banner, MITEM *out)
     while (!done) {
         short level = -1, i, L;
 
-        ev = evnt_multi(MU_KEYBD | MU_TIMER, 0, 0, 0,
+        /* MU_BUTTON as well as polling: a click that went down and up
+         * while a panel was refreshing is still seen */
+        ev = evnt_multi(MU_KEYBD | MU_TIMER | MU_BUTTON, 0x101, 3, 0,
                         0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                        msg, 20L, &mx, &my, &mb, &ks, &kr, &nc);
+                        msg, 20L, &ex, &ey, &eb, &ks, &kr, &nc);
         if ((ev & MU_KEYBD) && (kr & 0xff) == 27) break;
 #ifdef SHOTS
         if (shot_close && --shot_close == 0) break;
@@ -2000,6 +2002,9 @@ static int run_menu(MLIST *root, short x, short y, int banner, MITEM *out)
         }
 
         graf_mkstate(&mx, &my, &mb, &ks);
+        if ((ev & MU_BUTTON) && (eb & 3)) {  /* where it went down */
+            mx = ex; my = ey; mb |= eb & 3;
+        }
         for (L = depth - 1; L >= 0; L--)
             if (in_rect(mx, my, &om[L].r)) { level = L; break; }
 
@@ -2735,6 +2740,39 @@ static void redraw_all(void)
     r.g_x = bx; r.g_y = by; r.g_w = bw; r.g_h = bh;
     layout();
     redraw(&r);
+}
+
+/* one tray slot only. The activity lights change up to four times a
+ * second; redrawing the whole bar for each change cost CPU and held the
+ * screen (BEG_UPDATE, mouse off) long enough to lose quick clicks. */
+static void redraw_slot(short i)
+{
+    const GRECT *area = &r_tslot[i];
+    GRECT r, scr;
+    short clip[4], mx, my, mb, ks, hide;
+
+    if (win < 0) return;
+    scr.g_x = scr.g_y = 0; scr.g_w = scr_w; scr.g_h = scr_h;
+    graf_mkstate(&mx, &my, &mb, &ks);        /* hide the mouse only if near */
+    hide = mx + 16 >= area->g_x && mx - 16 < area->g_x + area->g_w &&
+           my + 16 >= area->g_y && my - 16 < area->g_y + area->g_h;
+
+    wind_update(BEG_UPDATE);
+    if (hide) graf_mouse(M_OFF, NULL);
+    wind_get(win, WF_FIRSTXYWH, &r.g_x, &r.g_y, &r.g_w, &r.g_h);
+    while (r.g_w > 0 && r.g_h > 0) {
+        if (clip_rect(area, &r) && clip_rect(&scr, &r)) {
+            clip[0] = r.g_x; clip[1] = r.g_y;
+            clip[2] = r.g_x + r.g_w - 1; clip[3] = r.g_y + r.g_h - 1;
+            vs_clip(vh, 1, clip);
+            rect_pen(area->g_x, area->g_y, area->g_w, area->g_h, bar_pen(BC_FACE));
+            draw_tray_slot(i);
+        }
+        wind_get(win, WF_NEXTXYWH, &r.g_x, &r.g_y, &r.g_w, &r.g_h);
+    }
+    vs_clip(vh, 0, clip);
+    if (hide) graf_mouse(M_ON, NULL);
+    wind_update(END_UPDATE);
 }
 
 /* ======================================================================
@@ -5904,10 +5942,10 @@ int main(void)
                 }
                 if (changed) redraw_all();
                 else if (mem != mem_pct(st.mem_total, st.mem_free))
-                    redraw(&r_tslot[TR_MEMORY]);
+                    redraw_slot(TR_MEMORY);
             }
-            if (io != st.io_led) redraw(&r_tslot[TR_DRIVE]);
-            if (net != st.net_led) redraw(&r_tslot[TR_NETWORK]);
+            if (io != st.io_led) redraw_slot(TR_DRIVE);
+            if (net != st.net_led) redraw_slot(TR_NETWORK);
         }
     }
 
