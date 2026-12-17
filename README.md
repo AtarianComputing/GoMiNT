@@ -46,9 +46,22 @@ edits `mint.cnf` and `xaaes.cnf`.
       Hidden programs on the GoMiNT tab gives it its button back.
 - **The bar's own menu:** right-click the Start button or an empty part of
   the bar for Hide automatically (ticked while it's on, saved at once),
-  GoMiNT Settings..., About GoMiNT... and Quit GoMiNT.
+  Task Manager..., GoMiNT Settings..., About GoMiNT... and Quit GoMiNT.
 
   ![The bar's right-click menu](docs/img/bar-menu.png)
+- **Task Manager:** every process, as in Windows, with the share of the
+  CPU it used over the last second, its process ID and its memory. The
+  list updates every second; the line under it has the number of
+  processes, the total CPU usage (the same as the tray's) and free memory.
+  - **Switch To** (or Return) brings a GEM program to the front; those
+    have a window icon.
+  - **End Task** (or Delete) asks a GEM program to quit, as Quit does; any
+    other process gets SIGTERM after you confirm.
+  - **Kill** stops it at once (SIGKILL, after you confirm).
+  - MiNT, XaAES (and process 1, its loader or init) and GoMiNT itself
+    can't be ended from here.
+
+  ![Task Manager](docs/img/task-manager.png)
 - **Tray:** a sunken well with four live utilities and the clock in a
   small bitmap font. They are sampled every 250 ms. Click one for a panel that
   keeps updating while it is open.
@@ -108,6 +121,7 @@ open its submenu, click to choose, and click outside or press Esc to close.
 | `#apps`             | The last 12 programs started from GoMiNT (`#recent` still works) |
 | `#settings`         | Opens the settings window                                |
 | `#about`            | About GoMiNT: the version and a short guide to using the bar |
+| `#taskman`          | The Task Manager                                         |
 | `#hideothers` `#showall` `#quit` | Built-in commands                    |
 | `#shutdown`         | Shut Down or Restart: every app is asked to quit, then MiNT halts or reboots |
 

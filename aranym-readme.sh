@@ -45,6 +45,8 @@ printf 1 > "$C/gomint/open.txt"; sleep 2.5; shot tray-cpu; sleep 4
 printf L > "$C/gomint/open.txt"; sleep 2.5; shot documents; sleep 4
 printf B > "$C/gomint/open.txt"; sleep 2; shot bar-menu; sleep 4
 printf A > "$C/gomint/open.txt"; sleep 2; shot about; sleep 4
+printf K > "$C/gomint/open.txt"; sleep 3.5; shot task-manager
+printf K > "$C/gomint/open.txt"; sleep 2
 printf S > "$C/gomint/open.txt"; sleep 3; shot settings-start-menu
 cmds "page 1" "ckey label"; sleep 3; shot settings-gomint
 cmds "cchange"; sleep 3; shot settings-gomint-label

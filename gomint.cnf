@@ -61,7 +61,7 @@ quick = QED      | QED      | C:\QED\QED.APP
 #   #drives             built-in submenu: every drive
 #   #documents          built-in submenu: recently opened documents
 #   #apps               built-in submenu: recently used programs (#recent)
-#   #hideothers #showall #settings #about #quit #shutdown
+#   #hideothers #showall #settings #about #taskman #quit #shutdown
 #   -                   separator
 
 [Start]
@@ -77,6 +77,7 @@ item = Hide Others  | #hideothers
 item = Show All     | #showall
 item = Quit GoMiNT  | #quit
 item = -
+item = Task Manager...    | #taskman
 item = About GoMiNT...    | #about
 item = GoMiNT Settings... | #settings
 item = Shut Down... | #shutdown

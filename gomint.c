@@ -31,6 +31,7 @@
 #include <string.h>
 #include <ctype.h>
 #include <time.h>
+#include <sys/time.h>
 #include <signal.h>
 #include <unistd.h>
 #include <dirent.h>
@@ -119,7 +120,7 @@ enum { IC_NONE, IC_FOLDER, IC_APP, IC_DOC, IC_DRIVE, IC_RECENT, IC_SHUT, IC_GEAR
        IC_INFO, IC_CHECK };
 enum { A_NONE, A_HIDEOTHERS, A_SHOWALL, A_ABOUT, A_QUIT, A_SHUTDOWN,
        A_TFRONT, A_THIDE, A_THIDEOTHERS, A_TQUIT, A_CLEARDOCS,
-       A_SETTINGS, A_AUTOHIDE, A_TKILL, A_TNOSHOW };
+       A_SETTINGS, A_AUTOHIDE, A_TKILL, A_TNOSHOW, A_TASKMAN };
 
 typedef struct {
     char  label[LABEL_LEN];
@@ -379,6 +380,7 @@ static void add_cfg_item(MLIST *m, char *val)
         { "#showall",    K_ACTION, A_SHOWALL,    IC_NONE   },
         { "#settings",   K_ACTION, A_SETTINGS,   IC_GEAR   },
         { "#about",      K_ACTION, A_ABOUT,      IC_INFO   },
+    { "#taskman",    K_ACTION, A_TASKMAN,    IC_NONE   },
         { "#quit",       K_ACTION, A_QUIT,       IC_NONE   },
         { "#shutdown",   K_ACTION, A_SHUTDOWN,   IC_SHUT   },
         { NULL, 0, 0, 0 }
@@ -3304,6 +3306,7 @@ static const struct { const char *label, *kw; short icon; } s_builtins[] = {
     { "Show All",           "#showall",    IC_NONE   },
     { "GoMiNT Settings...", "#settings",   IC_GEAR   },
     { "About GoMiNT...",    "#about",      IC_INFO   },
+    { "Task Manager...",    "#taskman",    IC_NONE   },
     { "Quit GoMiNT",        "#quit",       IC_NONE   },
     { "Shut Down...",       "#shutdown",   IC_SHUT   },
 };
@@ -4744,9 +4747,10 @@ static void s_wrap(short x, short y, short w, const char *t, short maxl, short l
     }
 }
 
-static void s_draw_sb(short n, short top)
+static void sb_draw(const GRECT *lr, short vis, short n, short top)
 {
-    GRECT r = s_list_r;
+    GRECT r = *lr;
+    short s_vis = vis;
     short sx = r.g_x + r.g_w - 2 - S_SBW, sy = r.g_y + 2, sh = r.g_h - 4;
     short p[6], cx = sx + S_SBW / 2;
     fill(sx, sy, S_SBW, sh, C_LWHITE);
@@ -4769,10 +4773,12 @@ static void s_draw_sb(short n, short top)
     }
 }
 
+static void s_draw_sb(short n, short top) { sb_draw(&s_list_r, s_vis, n, top); }
+
 /* a scroll bar click: the new top row */
-static short s_sb_click(short my, short n, short top)
+static short sb_click(const GRECT *lr, short s_vis, short my, short n, short top)
 {
-    short sy = s_list_r.g_y + 2, sh = s_list_r.g_h - 4;
+    short sy = lr->g_y + 2, sh = lr->g_h - 4;
     if (my < sy + S_SBW) top--;
     else if (my >= sy + sh - S_SBW) top++;
     else top += my < sy + sh / 2 ? -s_vis + 1 : s_vis - 1;
@@ -4780,6 +4786,8 @@ static short s_sb_click(short my, short n, short top)
     if (top < 0) top = 0;
     return top;
 }
+
+static short s_sb_click(short my, short n, short top) { return sb_click(&s_list_r, s_vis, my, n, top); }
 
 static void cp_draw_box(short x, short y, int on, int hi)
 {
@@ -5835,6 +5843,7 @@ static void open_doc(const MITEM *it)
 }
 
 static void about_panel(void);
+static void tm_open(void);
 
 /* returns non-zero to quit GoMiNT */
 static int do_item(MITEM *it, short task)
@@ -5852,6 +5861,7 @@ static int do_item(MITEM *it, short task)
         case A_AUTOHIDE:    toggle_autohide(); break;
         case A_TKILL:       kill_app(task); break;
         case A_TNOSHOW:     no_show(task); break;
+        case A_TASKMAN:     tm_open(); break;
         case A_QUIT:        return 1;
         case A_SHUTDOWN:    shut_down(); break;
         case A_TFRONT:      bring_front(task); break;
@@ -5899,6 +5909,7 @@ static int bar_menu(short x)
     ml_action(&m, "Hide automatically", A_AUTOHIDE, opt_autohide ? IC_CHECK : IC_NONE);
     if (swin >= 0 && m.n) m.it[m.n - 1].disabled = 1;   /* the settings own gomint.cnf */
     ml_sep(&m);
+    ml_action(&m, "Task Manager...", A_TASKMAN, IC_NONE);
     ml_action(&m, "GoMiNT Settings...", A_SETTINGS, IC_GEAR);
     ml_action(&m, "About GoMiNT...", A_ABOUT, IC_INFO);
     ml_sep(&m);
@@ -5932,7 +5943,7 @@ static void about_panel(void)
     ml_row(&m, K_STAT, 0, "%s", "Right-click a task button:");
     ml_row(&m, K_STAT, 0, "%s", "  hide, quit, kill, do not show.");
     ml_row(&m, K_STAT, 0, "%.10s or empty bar, right-click:", opt_label);
-    ml_row(&m, K_STAT, 0, "%s", "  auto-hide, settings, quit.");
+    ml_row(&m, K_STAT, 0, "%s", "  auto-hide, Task Manager, quit.");
     ml_row(&m, K_STAT, 0, "%s", "Tray: drive, CPU, memory and");
     ml_row(&m, K_STAT, 0, "%s", "  network; click for details.");
     ml_row(&m, K_STAT, 0, "%s", "Clock: click for the date.");
@@ -6143,6 +6154,420 @@ static int click(short mx, short my, short buttons)
 }
 
 /* ======================================================================
+ * Task Manager: every process with its share of the CPU over the last
+ * second, as in Windows.  u:\kern\<pid>\stat gives each process's system
+ * and user time in ms (the 5 ms timer charges each tick to the process
+ * that was running); what a process used between two samples, over the
+ * time between them, is its share.  The total is the tray's CPU load.
+ * ==================================================================== */
+#define TM_MAX   96
+#define TM_ROWS  16
+#define TM_HEAD  16                      /* column headings */
+enum { TB_SWITCH, TB_END, TB_KILL, TB_N };
+static const char *const tm_btn_label[TB_N] = { "Switch To", "End Task", "Kill" };
+
+typedef struct {
+    short pid, app;                      /* app: AES id, -1 none */
+    char  name[16];
+    unsigned long ms, kb;                /* CPU time so far, memory */
+    short pct;                           /* last second, -1 not known yet */
+} TMPROC;
+
+static TMPROC tmv[TM_MAX], tm_new[TM_MAX];
+static short  ntmv, tm_top, tm_sel = -1;                 /* tm_sel: a pid */
+static long   tm_when;                                    /* ms, last sample */
+static short  tmwin = -1;
+static GRECT  tmwork, tm_list_r, tm_btn[TB_N], tm_status_r;
+static char   tm_title[] = " Task Manager ";
+
+/* "pid (name) S ppid pgrp sid tty flags 0 0 0 0 stime utime ..." */
+static int tm_parse(const char *buf, TMPROC *t)
+{
+    const char *o = strchr(buf, '('), *c = strrchr(buf, ')');
+    unsigned long f[20];
+    short n = 0, l;
+    char *e;
+    if (!o || !c || c < o) return 0;
+    t->pid = (short)atoi(buf);
+    l = (short)(c - o - 1);
+    if (l > 15) l = 15;
+    memcpy(t->name, o + 1, l); t->name[l] = 0;
+    e = (char *)c + 1;
+    while (*e == ' ') e++;
+    if (*e) e++;                         /* the state */
+    while (n < 20) {
+        unsigned long v;
+        char *p = e;
+        while (*p == ' ') p++;
+        if (!*p || *p == '\n') break;
+        v = (unsigned long)strtol(p, &e, 10);
+        if (e == p) break;
+        f[n++] = v;
+    }
+    if (n < 20) return 0;
+    t->ms = f[9] + f[10];                /* system + user time */
+    t->kb = f[19] / 1024;                /* memory used */
+    return 1;
+}
+
+/* by process id: rows stay put while the numbers change */
+static int tm_cmp(const TMPROC *a, const TMPROC *b) { return a->pid - b->pid; }
+
+static void tm_sample(void)
+{
+    unsigned long d;
+    struct timeval tv;
+    long now, span;
+    short n = 0, i, k;
+    DIR *dp = opendir("u:\\kern");
+    struct dirent *de;
+    char buf[600], name[24];
+
+    if (dp) {
+        while ((de = readdir(dp)) != NULL && n < TM_MAX) {
+            if (!isdigit((unsigned char)de->d_name[0])) continue;
+            snprintf(name, sizeof name, "%.8s\\stat", de->d_name);
+            if (read_kern(name, buf, sizeof buf) > 0 && tm_parse(buf, &tm_new[n])) n++;
+        }
+        closedir(dp);
+    }
+    gettimeofday(&tv, NULL);
+    now = tv.tv_sec * 1000L + tv.tv_usec / 1000;
+    span = ntmv ? now - tm_when : 0;
+    tm_when = now;
+    for (i = 0; i < n; i++) {
+        TMPROC *t = &tm_new[i];
+        t->pct = -1;
+        for (k = 0; span > 0 && k < ntmv; k++)
+            if (tmv[k].pid == t->pid && !strcmp(tmv[k].name, t->name)) {
+                d = t->ms >= tmv[k].ms ? t->ms - tmv[k].ms : 0;
+                t->pct = (short)((d * 100 + span / 2) / span);
+                if (t->pct > 100) t->pct = 100;
+                break;
+            }
+        t->app = t->pid > 0 ? appl_find((const char *)(0xFFFF0000UL | (unsigned short)t->pid)) : -1;
+        if (t->app < 0) t->app = -1;
+    }
+    for (i = 1; i < n; i++)                  /* insertion sort: a few dozen */
+        for (k = i; k > 0 && tm_cmp(&tm_new[k - 1], &tm_new[k]) > 0; k--) {
+            TMPROC t = tm_new[k]; tm_new[k] = tm_new[k - 1]; tm_new[k - 1] = t;
+        }
+    memcpy(tmv, tm_new, n * sizeof(TMPROC));
+    ntmv = n;
+    for (i = 0; i < n && tmv[i].pid != tm_sel; i++) ;
+    if (i == n) tm_sel = -1;                 /* it ended */
+    if (tm_top > ntmv - TM_ROWS) tm_top = ntmv - TM_ROWS;
+    if (tm_top < 0) tm_top = 0;
+}
+
+static TMPROC *tm_selp(void)
+{
+    short i;
+    for (i = 0; i < ntmv; i++) if (tmv[i].pid == tm_sel) return &tmv[i];
+    return NULL;
+}
+
+/* processes that must not be stopped from here */
+static int tm_vital(const TMPROC *t)
+{
+    static const char *const vital[] = { "AESSYS", "XaAES", "XaSYS", "aesthred", "MiNT" };
+    short i;
+    if (t->pid <= 1 || t->pid == Pgetpid()) return 1;     /* 1: init or XaAES's loader */
+    for (i = 0; i < (short)(sizeof vital / sizeof *vital); i++)
+        if (!strcasecmp(t->name, vital[i])) return 1;
+    return 0;
+}
+
+static int tm_enabled(short b)
+{
+    TMPROC *t = tm_selp();
+    if (!t) return 0;
+    if (b == TB_SWITCH) return t->app >= 0 && t->app != ap_id && !tm_vital(t);
+    return !tm_vital(t);
+}
+
+/* ---- drawing ---- */
+#define TM_X_NAME 24
+#define TM_X_PID  (TM_X_NAME + 140)      /* right edges of the number columns */
+#define TM_X_CPU  (TM_X_PID + 52)
+#define TM_X_MEM  (TM_X_CPU + 76)
+
+static void tm_rtext(short right, short y, const char *t, short c)
+{
+    s_text(right - text_width(t), y, t, c, 0);
+}
+
+/* a column heading from x1 to x2; the text starts at tx, or ends there */
+static void tm_head(short x1, short x2, short tx, int right, const char *t)
+{
+    GRECT r;
+    short ty = tm_list_r.g_y - TM_HEAD + (TM_HEAD - s_small_h()) / 2;
+    r.g_x = x1; r.g_y = tm_list_r.g_y - TM_HEAD; r.g_w = x2 - x1; r.g_h = TM_HEAD;
+    fill(r.g_x + 1, r.g_y + 1, r.g_w - 2, r.g_h - 2, C_LWHITE);
+    bevel(&r, 0);
+    cur_font = &font_small;
+    if (right) tm_rtext(tx, ty, t, C_BLACK);
+    else s_text(tx, ty, t, C_BLACK, 0);
+    cur_font = &font_normal;
+}
+
+static void tm_draw_list(void)
+{
+    GRECT r = tm_list_r;
+    short i, x0 = r.g_x + 2, w = r.g_w - 4 - S_SBW, y;
+    char b[32];
+    short busy = st.load;
+    unsigned long fr = st.have_mem ? st.mem_free : st.largest;
+
+    tm_head(r.g_x, x0 + TM_X_PID - 40, x0 + TM_X_NAME, 0, "Process");
+    tm_head(x0 + TM_X_PID - 40, x0 + TM_X_PID + 6, x0 + TM_X_PID, 1, "PID");
+    tm_head(x0 + TM_X_PID + 6, x0 + TM_X_CPU + 6, x0 + TM_X_CPU, 1, "CPU");
+    tm_head(x0 + TM_X_CPU + 6, r.g_x + r.g_w, x0 + TM_X_MEM, 1, "Memory");
+
+    frame(r.g_x, r.g_y, r.g_w, r.g_h, C_BLACK);
+    fill(r.g_x + 1, r.g_y + 1, r.g_w - 2, r.g_h - 2, C_WHITE);
+    for (i = 0; i < TM_ROWS && tm_top + i < ntmv; i++) {
+        const TMPROC *t = &tmv[tm_top + i];
+        int hi = t->pid == tm_sel;
+        short fg = hi ? C_WHITE : C_BLACK, ty;
+        y = r.g_y + 2 + i * S_ROW;
+        ty = y + (S_ROW - hchar) / 2;
+        if (hi) fill(x0, y, w, S_ROW, C_BLUE);
+        if (t->app >= 0) draw_icon(IC_APP, x0 + 4, y + 2, hi);
+        cur_font = &font_normal;
+        gtext_fit(x0 + TM_X_NAME, ty, t->name, TM_X_PID - 44 - TM_X_NAME, fg, 0);
+        snprintf(b, sizeof b, "%d", t->pid);
+        tm_rtext(x0 + TM_X_PID, ty, b, fg);
+        if (t->pct >= 0) snprintf(b, sizeof b, "%d%%", t->pct);
+        else strcpy(b, "-");
+        tm_rtext(x0 + TM_X_CPU, ty, b, fg);
+        fmt_kb(b, sizeof b, t->kb);
+        tm_rtext(x0 + TM_X_MEM, ty, b, fg);
+    }
+    sb_draw(&tm_list_r, TM_ROWS, ntmv, tm_top);
+
+    fill(tm_status_r.g_x, tm_status_r.g_y, tm_status_r.g_w, tm_status_r.g_h, C_LWHITE);
+    cur_font = &font_small;
+    {
+        char a[16], line[120];
+        fmt_kb(a, sizeof a, fr);
+        if (busy >= 0)
+            snprintf(line, sizeof line, "Processes: %d     CPU usage: %d%%     Free memory: %s", ntmv, busy, a);
+        else
+            snprintf(line, sizeof line, "Processes: %d     CPU usage: -     Free memory: %s", ntmv, a);
+        s_text(tm_status_r.g_x + 2, tm_status_r.g_y + (tm_status_r.g_h - s_small_h()) / 2, line, C_BLACK, 0);
+    }
+    cur_font = &font_normal;
+}
+
+static void tm_draw_button(short b, int down)
+{
+    GRECT r = tm_btn[b];
+    int en = tm_enabled(b);
+    short tw, c = en ? (down ? C_WHITE : C_BLACK) : C_LBLACK;
+    fill(r.g_x + 1, r.g_y + 1, r.g_w - 2, r.g_h - 2, down ? C_LBLACK : C_LWHITE);
+    bevel(&r, down);
+    cur_font = &font_normal;
+    tw = text_width(tm_btn_label[b]);
+    s_text(r.g_x + (r.g_w - tw) / 2, r.g_y + (r.g_h - hchar) / 2, tm_btn_label[b], c, 1);
+}
+
+static void tm_draw_buttons(void) { short b; for (b = 0; b < TB_N; b++) tm_draw_button(b, 0); }
+
+static void tm_draw_all(void)
+{
+    fill(tmwork.g_x, tmwork.g_y, tmwork.g_w, tmwork.g_h, C_LWHITE);
+    tm_draw_list();
+    tm_draw_buttons();
+}
+
+static void tm_redraw_area(const GRECT *area, void (*draw)(void))
+{
+    GRECT r, scr;
+    short clip[4];
+    if (tmwin < 0) return;
+    scr.g_x = scr.g_y = 0; scr.g_w = scr_w; scr.g_h = scr_h;
+    wind_update(BEG_UPDATE);
+    graf_mouse(M_OFF, NULL);
+    wind_get(tmwin, WF_FIRSTXYWH, &r.g_x, &r.g_y, &r.g_w, &r.g_h);
+    while (r.g_w > 0 && r.g_h > 0) {
+        if (clip_rect(area, &r) && clip_rect(&scr, &r)) {
+            clip[0] = r.g_x; clip[1] = r.g_y;
+            clip[2] = r.g_x + r.g_w - 1; clip[3] = r.g_y + r.g_h - 1;
+            vs_clip(vh, 1, clip);
+            draw();
+        }
+        wind_get(tmwin, WF_NEXTXYWH, &r.g_x, &r.g_y, &r.g_w, &r.g_h);
+    }
+    vs_clip(vh, 0, clip);
+    graf_mouse(M_ON, NULL);
+    wind_update(END_UPDATE);
+}
+
+/* the list, status line and buttons (they follow the selection) */
+static void tm_refresh(void)
+{
+    GRECT a = tmwork;
+    tm_redraw_area(&a, tm_draw_all);
+}
+
+/* ---- the window ---- */
+static void tm_layout(void)
+{
+    short bh = hchar + 7, i, bw = 96;
+    tm_list_r.g_x = tmwork.g_x + S_M;
+    tm_list_r.g_y = tmwork.g_y + S_M + TM_HEAD;
+    tm_list_r.g_w = tmwork.g_w - 2 * S_M;
+    tm_list_r.g_h = TM_ROWS * S_ROW + 4;
+    tm_status_r.g_x = tm_list_r.g_x;
+    tm_status_r.g_y = tm_list_r.g_y + tm_list_r.g_h + 4;
+    tm_status_r.g_w = tm_list_r.g_w;
+    tm_status_r.g_h = s_small_h() + 4;
+    for (i = 0; i < TB_N; i++) {
+        tm_btn[i].g_w = bw; tm_btn[i].g_h = bh;
+        tm_btn[i].g_y = tm_status_r.g_y + tm_status_r.g_h + 6;
+        tm_btn[i].g_x = tm_list_r.g_x + tm_list_r.g_w - (TB_N - i) * (bw + 8) + 8;
+    }
+}
+
+static short tm_work_w(void) { return S_M + TM_X_MEM + 8 + S_SBW + 4 + S_M; }
+static short tm_work_h(void)
+{
+    return S_M + TM_HEAD + TM_ROWS * S_ROW + 4 + 4 + s_small_h() + 4 + 6 + hchar + 7 + S_M;
+}
+
+static void tm_close(void)
+{
+    if (tmwin < 0) return;
+    wind_close(tmwin);
+    wind_delete(tmwin);
+    tmwin = -1;
+}
+
+static void tm_open(void)
+{
+    short kind = NAME | CLOSER | MOVER, ox, oy, ow, oh, x, y;
+    if (tmwin >= 0) { wind_set(tmwin, WF_TOP, 0, 0, 0, 0); return; }
+    ntmv = 0; tm_top = 0; tm_sel = -1;
+    tm_sample();                             /* CPU shares from the next one */
+    tmwork.g_w = tm_work_w(); tmwork.g_h = tm_work_h();
+    x = (scr_w - tmwork.g_w) / 2;
+    y = menu_ceil() + (menu_floor() - menu_ceil() - tmwork.g_h) / 2;
+    if (y < hbox + 24) y = hbox + 24;
+    wind_calc(WC_BORDER, kind, x, y, tmwork.g_w, tmwork.g_h, &ox, &oy, &ow, &oh);
+    if (oy < hbox + 1) { y += hbox + 1 - oy; oy = hbox + 1; }
+    tmwin = wind_create(kind, ox, oy, ow, oh);
+    if (tmwin < 0) {
+        form_alert(1, "[3][GoMiNT: no window available|for the Task Manager.][ OK ]");
+        return;
+    }
+    wind_set_str(tmwin, WF_NAME, tm_title);
+    wind_open(tmwin, ox, oy, ow, oh);
+    wind_get(tmwin, WF_WORKXYWH, &tmwork.g_x, &tmwork.g_y, &tmwork.g_w, &tmwork.g_h);
+    tm_layout();
+}
+
+static void tm_moved(const short *msg)
+{
+    wind_set(tmwin, WF_CURRXYWH, msg[4], msg[5], msg[6], msg[7]);
+    wind_get(tmwin, WF_WORKXYWH, &tmwork.g_x, &tmwork.g_y, &tmwork.g_w, &tmwork.g_h);
+    tm_layout();
+}
+
+/* once a second while it is open */
+static void tm_tick(void)
+{
+    tm_sample();
+    tm_refresh();
+}
+
+static int tm_press(short b)
+{
+    short mx, my, mb, ks, in = 1, was = -1;
+    if (!tm_enabled(b)) return 0;
+    wind_update(BEG_MCTRL);
+    do {
+        graf_mkstate(&mx, &my, &mb, &ks);
+        in = in_rect(mx, my, &tm_btn[b]);
+        if (in != was) {
+            was = in;
+            graf_mouse(M_OFF, NULL); tm_draw_button(b, in); graf_mouse(M_ON, NULL);
+        }
+    } while (mb & 1);
+    wind_update(END_MCTRL);
+    graf_mouse(M_OFF, NULL); tm_draw_button(b, 0); graf_mouse(M_ON, NULL);
+    return in;
+}
+
+static void tm_button(short b)
+{
+    TMPROC *p = tm_selp(), t;
+    char a[200];
+    if (!p) return;
+    t = *p;
+    switch (b) {
+    case TB_SWITCH:
+        bring_front(t.app);
+        active_id = t.app;
+        break;
+    case TB_END:
+        if (t.app >= 0) { quit_app(t.app); break; }       /* asked to quit, as Quit does */
+        snprintf(a, sizeof a, "[2][End %s (process %d)?|It is asked to stop and|"
+                 "may not save its work.][End|Cancel]", t.name, t.pid);
+        if (form_alert(2, a) == 1 && Pkill(t.pid, SIGTERM) < 0)
+            form_alert(1, "[3][GoMiNT could not end|that process.][ OK ]");
+        break;
+    case TB_KILL:
+        snprintf(a, sizeof a, "[3][Kill %s (process %d) now?|It cannot save its work.|"
+                 "Use this for a program|that does not respond.][Kill|Cancel]", t.name, t.pid);
+        if (form_alert(2, a) == 1 && Pkill(t.pid, SIGKILL) < 0)
+            form_alert(1, "[3][GoMiNT could not kill|that process.][ OK ]");
+        break;
+    }
+    tm_sample();
+    tm_refresh();
+}
+
+static void tm_click(short mx, short my)
+{
+    short b, mb, ks;
+    if (in_rect(mx, my, &tm_list_r)) {
+        if (mx >= tm_list_r.g_x + tm_list_r.g_w - 2 - S_SBW)
+            tm_top = sb_click(&tm_list_r, TM_ROWS, my, ntmv, tm_top);
+        else {
+            short row = (my - tm_list_r.g_y - 2) / S_ROW + tm_top;
+            if (row >= 0 && row < ntmv) tm_sel = tmv[row].pid;
+        }
+        tm_refresh();
+        do graf_mkstate(&mx, &my, &mb, &ks); while (mb & 1);
+        return;
+    }
+    for (b = 0; b < TB_N; b++)
+        if (in_rect(mx, my, &tm_btn[b])) {
+            if (tm_press(b)) tm_button(b);
+            return;
+        }
+}
+
+static void tm_key(short kr)
+{
+    short scan = (kr >> 8) & 0xff, ch = kr & 0xff, i;
+    if (ch == 27) { tm_close(); return; }
+    for (i = 0; i < ntmv && tmv[i].pid != tm_sel; i++) ;
+    if (scan == 0x48) i = i < ntmv && i > 0 ? i - 1 : 0;                 /* up */
+    else if (scan == 0x50) i = i < ntmv - 1 ? i + 1 : ntmv - 1;          /* down; none: the first */
+    else if (scan == 0x53) { if (tm_enabled(TB_END)) tm_button(TB_END); return; }   /* Delete */
+    else if (ch == 13 || scan == 0x72) { if (tm_enabled(TB_SWITCH)) tm_button(TB_SWITCH); return; }
+    else return;
+    if (i < 0 || i >= ntmv) return;
+    if (i == ntmv - 1 && tm_sel < 0) i = 0;
+    tm_sel = tmv[i].pid;
+    if (i < tm_top) tm_top = i;
+    if (i >= tm_top + TM_ROWS) tm_top = i - TM_ROWS + 1;
+    tm_refresh();
+}
+
+/* ======================================================================
  * setup and main loop
  * ==================================================================== */
 static int open_vdi(void)
@@ -6316,22 +6741,26 @@ int main(void)
         if (ev & MU_MESAG) {
             switch (msg[0]) {
             case WM_REDRAW:
-                if (msg[3] == win || (swin >= 0 && msg[3] == swin)) {
+                if (msg[3] == win || (swin >= 0 && msg[3] == swin) ||
+                    (tmwin >= 0 && msg[3] == tmwin)) {
                     GRECT r;
                     r.g_x = msg[4]; r.g_y = msg[5]; r.g_w = msg[6]; r.g_h = msg[7];
                     if (msg[3] == win) redraw(&r);
+                    else if (msg[3] == tmwin) tm_redraw_area(&r, tm_draw_all);
                     else s_redraw_area(&r, s_draw_all);
                 }
                 break;
             case WM_CLOSED:
                 if (swin >= 0 && msg[3] == swin) settings_close(1);
+                if (tmwin >= 0 && msg[3] == tmwin) tm_close();
                 break;
             case WM_MOVED:
                 if (swin >= 0 && msg[3] == swin) settings_moved(msg);
+                if (tmwin >= 0 && msg[3] == tmwin) tm_moved(msg);
                 break;
             case WM_TOPPED:
-                if (swin >= 0 && msg[3] == swin) {
-                    wind_set(swin, WF_TOP, 0, 0, 0, 0);
+                if ((swin >= 0 && msg[3] == swin) || (tmwin >= 0 && msg[3] == tmwin)) {
+                    wind_set(msg[3], WF_TOP, 0, 0, 0, 0);
                     break;
                 }
                 /* AES without WF_BEVENT: treat it as a click, keep focus */
@@ -6363,7 +6792,15 @@ int main(void)
         } else if ((ev & MU_BUTTON) && !quit && (mb & 1) && swin >= 0 &&
                    wind_find(mx, my) == swin)
             settings_click(mx, my);
-        if ((ev & MU_KEYBD) && swin >= 0) settings_key(kr);
+        else if ((ev & MU_BUTTON) && !quit && (mb & 1) && tmwin >= 0 &&
+                 wind_find(mx, my) == tmwin)
+            tm_click(mx, my);
+        if (ev & MU_KEYBD) {                 /* to the window in front */
+            short top = -1, d;
+            wind_get(0, WF_TOP, &top, &d, &d, &d);
+            if (tmwin >= 0 && (top == tmwin || swin < 0)) tm_key(kr);
+            else if (swin >= 0) settings_key(kr);
+        }
 
 #ifdef SHOTS
         /* test builds: "C:\gomint\open.txt" holding a tray slot number opens
@@ -6419,6 +6856,8 @@ int main(void)
                     shot_close = 200;
                     task_menu(0);
                     shot_close = 0;
+                } else if (c == 'K') {                 /* the Task Manager, again: closed */
+                    if (tmwin >= 0) tm_close(); else tm_open();
                 } else if (c == 'S') {                 /* the settings window */
                     settings_open();
                 } else if (c == 'T') {                 /* run C:\gomint\set.txt */
@@ -6467,6 +6906,7 @@ int main(void)
                     changed = 1;
                 }
                 if (changed) redraw_all();
+                if (tmwin >= 0) tm_tick();
                 else if (mem != mem_pct(st.mem_total, st.mem_free))
                     redraw_slot(TR_MEMORY);
             }
@@ -6476,6 +6916,7 @@ int main(void)
     }
 
     dhst_exit();
+    tm_close();
     settings_close(0);
     reserve_desk(0);
     wind_close(win);
