@@ -5,7 +5,8 @@
 #                           which the aranym-*.sh scripts use
 #   wsl-build.sh release    release build: own art only
 #   wsl-build.sh raven      private build, packaged into dist/raven and
-#                           dist/gomint-raven.zip with the config and catalogs
+#                           dist/gomint-raven.zip (and gomint-VERSION.zip, for
+#                           releases) with the config, icons, fonts, catalogs
 set -e
 SRC=$(dirname "$(readlink -f "$0")")
 MODE=${1:-private}
@@ -27,5 +28,7 @@ if [ "$MODE" = raven ]; then
     cp "$SRC"/cnf/*.CAT "$R/CNF/"
     cp "$SRC/icons/GMICONS.RSC" "$SRC"/test-fonts/*.FNT "$R/"
     cd "$SRC/dist/raven" && python3 -c "import shutil; shutil.make_archive('../gomint-raven', 'zip', '.')"
-    ls -l "$SRC/dist/gomint-raven.zip"
+    VER=$(sed -n 's/^#define GOMINT_VERSION "\(.*\)"$/\1/p' "$SRC/gomint.c")
+    cp "$SRC/dist/gomint-raven.zip" "$SRC/dist/gomint-$VER.zip"
+    ls -l "$SRC/dist/gomint-raven.zip" "$SRC/dist/gomint-$VER.zip"
 fi

@@ -14,6 +14,7 @@ MiNT and XaAES as well.
 
 ![GoMiNT on XaAES](docs/img/start-menu.png)
 
+- [Installation](#installation)
 - [The bar](#the-bar)
 - [The Start menu](#the-start-menu) and [Documents](#documents)
 - [The settings window](#the-settings-window): Start menu, GoMiNT, MiNT and
@@ -24,6 +25,22 @@ MiNT and XaAES as well.
   [Kernel patch](#kernel-patch-for-cpu-load-and-disk-activity),
   [Shut Down](#shut-down-and-restart), [Fonts](#fonts)
 - [Building and testing](#building-and-testing), [Releases](#releases)
+
+## Installation
+
+1. Unpack the release zip and copy its `GOMINT` folder anywhere, for
+   example `C:\GOMINT`. It holds `GOMINT.APP`, a sample `GOMINT.CNF`, the
+   icon set `GMICONS.RSC`, the two fonts and the settings catalogs (`CNF`).
+2. Start `GOMINT.APP`. To start it with XaAES from then on, open
+   **GoMiNT Settings**, tick **Start GoMiNT with XaAES** on the GoMiNT tab
+   and save; that adds a `run` line for it to `xaaes.cnf` (or add
+   `run C:\GOMINT\GOMINT.APP` yourself).
+3. Change the Start menu, quick launch icons and everything else in
+   **GoMiNT Settings**, or edit `GOMINT.CNF` (see
+   [Configuration](#configuration-gomintcnf)).
+
+GoMiNT runs on stock FreeMiNT and XaAES; the [optional
+patches](#optional-patches) only add features.
 
 ## The bar
 
@@ -522,8 +539,8 @@ features; without one, GoMiNT says N/A where its numbers would be, and
 ## Releases
 
 Builds are published as GitHub releases of this repository: tag a version
-(`git tag v0.9 && git push origin v0.9`), then attach the zip from
-`wsl-build.sh raven`:
-`gh release create v0.9 dist/gomint-raven.zip`. The repository is private,
+(`git tag v0.9 && git push origin v0.9`), then attach the zip that
+`wsl-build.sh raven` names after `GOMINT_VERSION`:
+`gh release create v0.9 dist/gomint-0.9.zip`. The repository is private,
 so its releases are seen only by people with access to it. `dist/` is not
 part of the tree.
