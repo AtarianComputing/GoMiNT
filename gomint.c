@@ -117,7 +117,7 @@ enum { K_SEP, K_RUN, K_FILE, K_FOLDER, K_DRIVES, K_RECENT, K_GROUP,
        K_DOCS, K_DOC,                   /* documents submenu, one document */
        K_STAT, K_METER, K_GRAPH };      /* live panels: text, bar, history */
 enum { IC_NONE, IC_FOLDER, IC_APP, IC_DOC, IC_DRIVE, IC_RECENT, IC_SHUT, IC_GEAR,
-       IC_INFO, IC_CHECK };
+       IC_INFO, IC_CHECK, IC_CROSS };
 enum { A_NONE, A_HIDEOTHERS, A_SHOWALL, A_ABOUT, A_QUIT, A_SHUTDOWN,
        A_TFRONT, A_THIDE, A_THIDEOTHERS, A_TQUIT, A_CLEARDOCS,
        A_SETTINGS, A_AUTOHIDE, A_TKILL, A_TNOSHOW, A_TASKMAN };
@@ -150,6 +150,7 @@ static short ap_id, vh, win = -1;
 static short wchar, hchar, wbox, hbox;
 static short scr_w, scr_h, planes;
 static short bx, by, bw, bh;            /* bar rectangle */
+static short hide_hold;                  /* auto-hide at start: shown 2 s whatever */
 static short bar_hidden, hide_ticks;     /* auto-hide: down to a strip; ticks until it goes */
 static short can_rotate;                /* VDI can draw 90 degree text */
 
@@ -167,6 +168,8 @@ static char  doc_file[256];
 static short opt_ndocs = 15;
 
 static int   opt_top = 0, opt_acc = 0, opt_24h = 0, opt_ontop = 1, opt_autohide = 0;
+static long  opt_hidedelay = 500;        /* ms the bar stays after the mouse leaves */
+#define HIDE_TICKS ((short)((opt_hidedelay + 124) / 125))   /* 125 ms ticks */
 static char  opt_label[16] = "Go!";       /* Start button text */
 static char  opt_leaf[16] = "mint";     /* Start button leaf: mint or sage */
 static char  opt_font[128] = "JIBO09.FNT";        /* normal text: Jinnee Bold 9 */
@@ -509,6 +512,12 @@ static void load_config(void)
             else if (!strcasecmp(key, "banner"))   strncpy(opt_banner, val, sizeof opt_banner - 1);
             else if (!strcasecmp(key, "ontop"))    opt_ontop = atoi(val) != 0;
             else if (!strcasecmp(key, "autohide")) opt_autohide = atoi(val) != 0;
+            else if (!strcasecmp(key, "hidedelay")) {   /* seconds: 2, 0.5, 0.25 */
+                long ms = atol(val) * 1000, f = 100;
+                const char *d = strchr(val, '.');
+                if (d) for (d++; isdigit((unsigned char)*d) && f; d++, f /= 10) ms += (*d - '0') * f;
+                opt_hidedelay = ms < 125 ? 125 : ms > 30000 ? 30000 : ms;
+            }
             else if (!strcasecmp(key, "manage")) {   /* "MiNT; XaAES" */
                 char *c;
                 snprintf(opt_manage, sizeof opt_manage, "%s", val);
@@ -1210,20 +1219,38 @@ static const char *const folder_bits[16] = {
     ".........###33.",
 };
 
-/* About GoMiNT: an i in a ring, in the greys of the power symbol */
+/* About GoMiNT: an i in the power symbol's ring, the same 2 px strokes
+ * and greys, so the three menu icons match */
 static const char *const info_bits[13] = {
+    "....9669....",
+    "..96333369..",
+    ".9639..9369.",
+    "963..33..369",
+    "669......966",
+    "63..333...36",
+    "33...33...33",
+    "63...33...36",
+    "669..33..966",
+    "963.3333.369",
+    ".9639..9369.",
+    "..96333369..",
+    "....9669....",
+};
+
+/* not there: a cross in the same greys */
+static const char *const cross_bits[13] = {
     "............",
-    "...963369...",
-    ".93......39.",
-    ".3...33...3.",
-    "96...33...69",
-    "3..........3",
-    "3...333....3",
-    "3....33....3",
-    "96...33...69",
-    ".3..3333..3.",
-    ".93......39.",
-    "...963369...",
+    "............",
+    "..63....36..",
+    "..333..333..",
+    "...333333...",
+    "....3333....",
+    "....3333....",
+    "...333333...",
+    "..333..333..",
+    "..63....36..",
+    "............",
+    "............",
     "............",
 };
 
@@ -1328,6 +1355,9 @@ static void draw_icon(short icon, short x, short y, int hilite)
         break;
     case IC_CHECK:                               /* an option that is on */
         draw_grey(check_bits, 12, x, y, hilite);
+        break;
+    case IC_CROSS:                               /* not there */
+        draw_grey(cross_bits, 12, x, y, hilite);
         break;
     case 100:                                    /* Start logo: 4 tiles */
         fill(x, y, 6, 6, C_RED);       fill(x + 7, y, 6, 6, C_GREEN);
@@ -3147,7 +3177,7 @@ static void toggle_autohide(void)
         form_alert(1, "[3][GoMiNT could not save|this in gomint.cnf.][ OK ]");
     if (opt_autohide) {
         reserve_desk(0);                     /* windows may use the whole screen */
-        hide_ticks = 4;                      /* gone 0.5 s after the mouse leaves */
+        hide_ticks = HIDE_TICKS;             /* gone after the delay */
     } else {
         if (bar_hidden) bar_place(0);
         hide_ticks = 0;
@@ -5855,7 +5885,7 @@ static void open_doc(const MITEM *it)
     }
 }
 
-static void about_panel(void);
+static void ab_open(void);
 static void tm_open(void);
 
 /* returns non-zero to quit GoMiNT */
@@ -5870,7 +5900,7 @@ static int do_item(MITEM *it, short task)
         switch (it->action) {
         case A_HIDEOTHERS:  hide_others(active_id); break;
         case A_SHOWALL:     show_all(); break;
-        case A_ABOUT:       about_panel(); break;
+        case A_ABOUT:       ab_open(); break;
         case A_AUTOHIDE:    toggle_autohide(); break;
         case A_TKILL:       kill_app(task); break;
         case A_TNOSHOW:     no_show(task); break;
@@ -5939,54 +5969,6 @@ static int bar_menu(short x)
 }
 
 /* About GoMiNT: what it is and how to use it, as a panel by the Start button */
-static void about_panel(void)
-{
-    MLIST m;
-    MITEM pick;
-
-    memset(&m, 0, sizeof m);
-    ml_row(&m, K_STAT, 0, "GoMiNT %s", GOMINT_VERSION);
-    if (m.n) m.it[0].icon = IC_INFO;
-    ml_row(&m, K_STAT, 0, "%s", "A taskbar for FreeMiNT and XaAES,");
-    ml_row(&m, K_STAT, 0, "%s", "in the spirit of ACTION GoMac.");
-    ml_sep(&m);
-    ml_row(&m, K_STAT, 0, "%.10s button: the Start menu.", opt_label);
-    ml_row(&m, K_STAT, 0, "%s", "Task button: bring the program");
-    ml_row(&m, K_STAT, 0, "%s", "  to the front; again: hide it.");
-    ml_row(&m, K_STAT, 0, "%s", "Right-click a task button:");
-    ml_row(&m, K_STAT, 0, "%s", "  hide, quit, kill, do not show.");
-    ml_row(&m, K_STAT, 0, "%.10s or empty bar, right-click:", opt_label);
-    ml_row(&m, K_STAT, 0, "%s", "  auto-hide, Task Manager, quit.");
-    ml_row(&m, K_STAT, 0, "%s", "Tray: drive, CPU, memory and");
-    ml_row(&m, K_STAT, 0, "%s", "  network; click for details.");
-    ml_row(&m, K_STAT, 0, "%s", "Clock: click for the date.");
-    ml_sep(&m);
-    ml_row(&m, K_STAT, 0, "%s", "Change it all in GoMiNT Settings.");
-    ml_sep(&m);
-    ml_row(&m, K_STAT, 0, "%s", "Optional patches (see README):");
-    if (st.have_idle) ml_row(&m, K_STAT, 0, "%s", "  Kernel CPU/disk counters: yes");
-    else {
-        ml_row(&m, K_STAT, 0, "%s", "  Kernel CPU/disk counters: no;");
-        ml_row(&m, K_STAT, 0, "%s", "    CPU load, drive activity N/A");
-    }
-    if (have_procio()) ml_row(&m, K_STAT, 0, "%s", "  Kernel per-process I/O: yes");
-    else {
-        ml_row(&m, K_STAT, 0, "%s", "  Kernel per-process I/O: no;");
-        ml_row(&m, K_STAT, 0, "%s", "    Task Manager Disk/Network N/A");
-    }
-    if (workarea_ok()) ml_row(&m, K_STAT, 0, "%s", "  XaAES work area: yes");
-    else {
-        ml_row(&m, K_STAT, 0, "%s", "  XaAES work area: no; full-size");
-        ml_row(&m, K_STAT, 0, "%s", "    windows can cover the bar");
-    }
-
-    memset(&pick, 0, sizeof pick);
-    if (run_menu(&m, r_start.g_x, menu_y(scr_h), 0, &pick)) {
-        free(pick.path); free(pick.args);
-    }
-    ml_free(&m);
-}
-
 static void task_menu(short i)
 {
     MLIST m;
@@ -6660,6 +6642,312 @@ static void tm_key(short kr)
 }
 
 /* ======================================================================
+ * About GoMiNT: a classic about box in its own window -- a mint green
+ * band with the leaf and the name, what GoMiNT is, how to use it and
+ * which optional patches are installed, and an OK button.
+ * ==================================================================== */
+#define AB_W     340                     /* work area width */
+#define AB_BAND  72                      /* the green band at the top */
+#define AB_M     12                      /* margin */
+#define AB_NUSE  10                      /* lines of the usage guide */
+
+static short abwin = -1;
+static GRECT abwork, ab_ok;
+static char  ab_title[] = " About GoMiNT ";
+/* offsets from the top of the work area */
+static short ab_y_text, ab_y_use, ab_h_use, ab_y_pat, ab_h_pat, ab_y_ok;
+
+static short ab_lh(void) { return s_small_h() + 3; }   /* small text line */
+static short ab_ph(void) { return hchar + 2; }         /* patch line */
+
+static int ab_patch(short i)
+{
+    return i == 0 ? st.have_idle : i == 1 ? have_procio() : workarea_ok();
+}
+
+static const char *const ab_patch_name[3] = {
+    "Kernel CPU and disk counters", "Kernel per-process I/O", "XaAES work area"
+};
+static const char *const ab_patch_miss[3] = {
+    "CPU load and drive activity: N/A",
+    "Task Manager Disk and Network: N/A",
+    "Full-size windows can cover the bar"
+};
+
+static void ab_measure(void)
+{
+    short sh = s_small_h(), i, miss = 0;
+    for (i = 0; i < 3; i++) if (!ab_patch(i)) miss++;
+    ab_y_text = AB_BAND + 10;
+    ab_y_use = ab_y_text + 2 * hchar + ab_lh() + 14;
+    ab_h_use = sh / 2 + 6 + AB_NUSE * ab_lh() + 6;
+    ab_y_pat = ab_y_use + ab_h_use + 14;
+    ab_h_pat = sh / 2 + 6 + 3 * ab_ph() + miss * ab_lh() + 6;
+    ab_y_ok = ab_y_pat + ab_h_pat + 10;
+}
+
+static short ab_work_h(void) { return ab_y_ok + hchar + 7 + AB_M; }
+
+/* the leaf, k times its size */
+static void draw_art_scaled(short idx, short x, short y, short k)
+{
+    short r, c, run;
+    if (idx < 0 || idx >= ART_NICONS) return;
+    for (r = 0; r < 16; r++) {
+        const char *row = art_icons[idx].rows[r];
+        for (c = 0; c < 16; c++) {
+            if (row[c] == '.') continue;
+            for (run = 1; c + run < 16 && row[c + run] == row[c]; run++) ;
+            rect_pen(x + c * k, y + r * k, run * k, k, art_pen(row[c]));
+            c += run - 1;
+        }
+    }
+}
+
+/* the normal bitmap font, k times its size; y is the top of the capitals.
+ * Returns the x after the text. */
+static short font_draw_k(short x, short y, const char *s, short k, short p)
+{
+    const GFONT *f = &font_normal;
+    short i, r, b, run, w, x0;
+    if (!f->data) {
+        cur_font = &font_normal;
+        return font_draw(x, y, s, (short)strlen(s), p);
+    }
+    y -= f->cap * k;
+    for (i = 0; s[i]; i++) {
+        int g = glyph_of(f, (unsigned char)s[i]);
+        x0 = f->offs[g]; w = f->offs[g + 1] - x0;
+        for (r = 0; r < f->h; r++) {
+            const unsigned char *row = f->data + (long)r * f->fw;
+            for (b = 0; b < w; b++) {
+                short bit = x0 + b;
+                if (!(row[bit >> 3] & (0x80 >> (bit & 7)))) continue;
+                for (run = 1; b + run < w; run++) {
+                    bit = x0 + b + run;
+                    if (!(row[bit >> 3] & (0x80 >> (bit & 7)))) break;
+                }
+                rect_pen(x + b * k, y + r * k, run * k, k, p);
+                b += run;
+            }
+        }
+        x += w * k;
+    }
+    return x;
+}
+
+static short font_cap_h(void)
+{
+    const GFONT *f = &font_normal;
+    return f->data ? f->base - f->cap + 1 : hchar;
+}
+
+/* an etched group box with its title in the top line */
+static void ab_group(short x, short y, short w, short h, const char *t)
+{
+    short tw, sh = s_small_h();
+    line(x, y, x + w - 2, y, C_LBLACK);       line(x, y, x, y + h - 2, C_LBLACK);
+    line(x + w - 2, y, x + w - 2, y + h - 2, C_LBLACK);
+    line(x, y + h - 2, x + w - 2, y + h - 2, C_LBLACK);
+    line(x + 1, y + 1, x + w - 3, y + 1, C_WHITE); line(x + 1, y + 1, x + 1, y + h - 3, C_WHITE);
+    line(x + w - 1, y, x + w - 1, y + h - 1, C_WHITE);
+    line(x, y + h - 1, x + w - 1, y + h - 1, C_WHITE);
+    cur_font = &font_small;
+    tw = text_width(t);
+    fill(x + 8, y - sh / 2 - 1, tw + 8, sh + 2, C_LWHITE);
+    s_text(x + 12, y - hchar / 2, t, C_BLACK, 0);
+    cur_font = &font_normal;
+}
+
+static void ab_draw_ok(int down)
+{
+    GRECT r = ab_ok;
+    short tw;
+    fill(r.g_x + 1, r.g_y + 1, r.g_w - 2, r.g_h - 2, down ? C_LBLACK : C_LWHITE);
+    bevel(&r, down);
+    frame(r.g_x - 1, r.g_y - 1, r.g_w + 2, r.g_h + 2, C_BLACK);   /* the default */
+    cur_font = &font_normal;
+    tw = text_width("OK");
+    s_text(r.g_x + (r.g_w - tw) / 2, r.g_y + (r.g_h - hchar) / 2, "OK", down ? C_WHITE : C_BLACK, 1);
+}
+
+static void ab_draw_all(void)
+{
+    short x = abwork.g_x, y = abwork.g_y, w = abwork.g_w, i, ty, tx;
+    short green = planes >= 8 ? NVDI_RGB(1, 3, 1) : planes >= 4 ? C_GREEN : C_BLACK;
+    short light = planes >= 8 ? NVDI_RGB(2, 4, 2) : green;     /* #66CC66 */
+    short dark  = planes >= 8 ? NVDI_RGB(0, 2, 1) : green;     /* #006633 */
+    short go    = planes >= 8 ? NVDI_RGB(4, 5, 3) : pen(C_WHITE);   /* #CCFF99 */
+    short sh = s_small_h(), lh = ab_lh(), k = 2, cap = font_cap_h();
+    char b[64];
+    GRECT tile;
+
+    fill(x, y, w, abwork.g_h, C_LWHITE);
+
+    /* the band: GoMiNT's menu banner green, lit at the top */
+    rect_pen(x, y, w, AB_BAND, green);
+    rect_pen(x, y, w, 2, light);
+    rect_pen(x, y + AB_BAND - 2, w, 2, dark);
+    tile.g_x = x + AB_M; tile.g_y = y + (AB_BAND - 56) / 2; tile.g_w = 56; tile.g_h = 56;
+    fill(tile.g_x + 1, tile.g_y + 1, 54, 54, C_WHITE);
+    bevel(&tile, 0);
+    draw_art_scaled(art_find(strcasecmp(opt_leaf, "sage") ? "leaf" : "leaf-sage"),
+                    tile.g_x + 4, tile.g_y + 4, 3);
+
+    tx = tile.g_x + tile.g_w + 14;
+    ty = y + 14;
+    font_draw_k(tx + 2, ty + 2, "GoMiNT", k, dark);           /* shadow */
+    tx = font_draw_k(tx, ty, "Go", k, go);
+    font_draw_k(tx, ty, "MiNT", k, pen(C_WHITE));
+    cur_font = &font_normal;
+    snprintf(b, sizeof b, "Version %s", GOMINT_VERSION);
+    font_draw(tile.g_x + tile.g_w + 14, ty + cap * k + 14 - (hchar - cap) / 2 + 1, b,
+              (short)strlen(b), pen(C_WHITE));
+
+    /* what it is */
+    ty = y + ab_y_text;
+    s_text(x + AB_M, ty, "A taskbar for FreeMiNT and XaAES,", C_BLACK, 0);
+    s_text(x + AB_M, ty + hchar, "in the spirit of ACTION GoMac.", C_BLACK, 0);
+    cur_font = &font_small;
+    s_text(x + AB_M, ty + 2 * hchar + (lh - hchar) / 2 + 2,
+           "Made by AtarianComputing, 2026.", C_LBLACK, 0);
+
+    /* how to use it */
+    ab_group(x + AB_M, y + ab_y_use, w - 2 * AB_M, ab_h_use, "How to use");
+    cur_font = &font_small;
+    ty = y + ab_y_use + sh / 2 + 6;
+    for (i = 0; i < AB_NUSE; i++) {
+        static const char *const use[AB_NUSE] = {
+            NULL,
+            "Task button: bring a program to the front;",
+            "  click it again to hide it.",
+            "Right-click a task button: hide, quit, kill,",
+            "  or do not show it on the bar.",
+            NULL,
+            "  hide automatically, Task Manager, quit.",
+            "Tray: drive, CPU, memory and network;",
+            "  click one for details. Clock: the date.",
+            "Change everything in GoMiNT Settings.",
+        };
+        const char *t = use[i];
+        if (i == 0) { snprintf(b, sizeof b, "%.15s button: open the Start menu.", opt_label); t = b; }
+        if (i == 5) { snprintf(b, sizeof b, "Right-click %.15s or the empty bar:", opt_label); t = b; }
+        s_text(x + AB_M + 10, ty + i * lh + (lh - hchar) / 2, t, C_BLACK, 0);
+    }
+
+    /* the optional patches */
+    ab_group(x + AB_M, y + ab_y_pat, w - 2 * AB_M, ab_h_pat, "Optional patches (see the README)");
+    ty = y + ab_y_pat + sh / 2 + 6;
+    for (i = 0; i < 3; i++) {
+        int on = ab_patch(i);
+        const char *st_txt = on ? "Installed" : "N/A";
+        draw_icon(on ? IC_CHECK : IC_CROSS, x + AB_M + 8, ty + (ab_ph() - 12) / 2, 0);
+        cur_font = &font_normal;
+        s_text(x + AB_M + 26, ty + (ab_ph() - hchar) / 2, ab_patch_name[i], C_BLACK, 0);
+        s_text(x + w - AB_M - 10 - text_width(st_txt), ty + (ab_ph() - hchar) / 2, st_txt,
+               on ? C_BLACK : C_LBLACK, 0);
+        ty += ab_ph();
+        if (!on) {
+            cur_font = &font_small;
+            s_text(x + AB_M + 26, ty + (lh - hchar) / 2, ab_patch_miss[i], C_LBLACK, 0);
+            ty += lh;
+        }
+    }
+    cur_font = &font_normal;
+    ab_draw_ok(0);
+}
+
+static void ab_layout(void)
+{
+    ab_ok.g_w = 80; ab_ok.g_h = hchar + 7;
+    ab_ok.g_x = abwork.g_x + abwork.g_w - AB_M - ab_ok.g_w;
+    ab_ok.g_y = abwork.g_y + ab_y_ok;
+}
+
+static void ab_redraw_area(const GRECT *area)
+{
+    GRECT r, scr;
+    short clip[4];
+    if (abwin < 0) return;
+    scr.g_x = scr.g_y = 0; scr.g_w = scr_w; scr.g_h = scr_h;
+    wind_update(BEG_UPDATE);
+    graf_mouse(M_OFF, NULL);
+    wind_get(abwin, WF_FIRSTXYWH, &r.g_x, &r.g_y, &r.g_w, &r.g_h);
+    while (r.g_w > 0 && r.g_h > 0) {
+        if (clip_rect(area, &r) && clip_rect(&scr, &r)) {
+            clip[0] = r.g_x; clip[1] = r.g_y;
+            clip[2] = r.g_x + r.g_w - 1; clip[3] = r.g_y + r.g_h - 1;
+            vs_clip(vh, 1, clip);
+            ab_draw_all();
+        }
+        wind_get(abwin, WF_NEXTXYWH, &r.g_x, &r.g_y, &r.g_w, &r.g_h);
+    }
+    vs_clip(vh, 0, clip);
+    graf_mouse(M_ON, NULL);
+    wind_update(END_UPDATE);
+}
+
+static void ab_close(void)
+{
+    if (abwin < 0) return;
+    wind_close(abwin);
+    wind_delete(abwin);
+    abwin = -1;
+}
+
+static void ab_open(void)
+{
+    short kind = NAME | CLOSER | MOVER, ox, oy, ow, oh, x, y;
+    if (abwin >= 0) { wind_set(abwin, WF_TOP, 0, 0, 0, 0); return; }
+    ab_measure();
+    abwork.g_w = AB_W; abwork.g_h = ab_work_h();
+    x = (scr_w - abwork.g_w) / 2;
+    y = menu_ceil() + (menu_floor() - menu_ceil() - abwork.g_h) / 2;
+    if (y < hbox + 24) y = hbox + 24;
+    wind_calc(WC_BORDER, kind, x, y, abwork.g_w, abwork.g_h, &ox, &oy, &ow, &oh);
+    if (oy < hbox + 1) { y += hbox + 1 - oy; oy = hbox + 1; }
+    abwin = wind_create(kind, ox, oy, ow, oh);
+    if (abwin < 0) {
+        form_alert(1, "[1][GoMiNT " GOMINT_VERSION "|A taskbar for FreeMiNT and XaAES.][ OK ]");
+        return;
+    }
+    wind_set_str(abwin, WF_NAME, ab_title);
+    wind_open(abwin, ox, oy, ow, oh);
+    wind_get(abwin, WF_WORKXYWH, &abwork.g_x, &abwork.g_y, &abwork.g_w, &abwork.g_h);
+    ab_layout();
+}
+
+static void ab_moved(const short *msg)
+{
+    wind_set(abwin, WF_CURRXYWH, msg[4], msg[5], msg[6], msg[7]);
+    wind_get(abwin, WF_WORKXYWH, &abwork.g_x, &abwork.g_y, &abwork.g_w, &abwork.g_h);
+    ab_layout();
+}
+
+static void ab_click(short mx, short my)
+{
+    short mb, ks, in = 1, was = -1;
+    if (!in_rect(mx, my, &ab_ok)) return;
+    wind_update(BEG_MCTRL);
+    do {
+        graf_mkstate(&mx, &my, &mb, &ks);
+        in = in_rect(mx, my, &ab_ok);
+        if (in != was) {
+            was = in;
+            graf_mouse(M_OFF, NULL); ab_draw_ok(in); graf_mouse(M_ON, NULL);
+        }
+    } while (mb & 1);
+    wind_update(END_MCTRL);
+    if (in) ab_close();
+}
+
+static void ab_key(short kr)
+{
+    short ch = kr & 0xff, scan = (kr >> 8) & 0xff;
+    if (ch == 27 || ch == 13 || scan == 0x72 || scan == 0x61) ab_close();   /* Esc, Return, Enter, Undo */
+}
+
+/* ======================================================================
  * setup and main loop
  * ==================================================================== */
 static int open_vdi(void)
@@ -6814,7 +7102,7 @@ int main(void)
     }
     graf_mouse(ARROW, NULL);
     layout();
-    if (opt_autohide) hide_ticks = 16;       /* show it for 2 s, then hide */
+    if (opt_autohide) { hide_ticks = 16; hide_hold = 1; }   /* show it for 2 s, then hide */
     else reserve_desk(1);
 
     while (!quit && !restart_me) {
@@ -6838,33 +7126,37 @@ int main(void)
             if (bar_hidden) {
                 if (in_rect(qx, qy, &sr)) bar_place(0);
             } else if (qx >= bx && qx < bx + bw && qy >= by && qy < by + bh) {
-                if (hide_ticks < 16) hide_ticks = 0;     /* back on the bar */
-            } else if (!hide_ticks) hide_ticks = 4;      /* gone: hide in 0.5 s */
-            else if (--hide_ticks == 0) bar_place(1);
+                if (!hide_hold) hide_ticks = 0;          /* back on the bar */
+            } else if (!hide_ticks) hide_ticks = HIDE_TICKS;   /* gone: hide after the delay */
+            else if (--hide_ticks == 0) { hide_hold = 0; bar_place(1); }
         }
 
         if (ev & MU_MESAG) {
             switch (msg[0]) {
             case WM_REDRAW:
                 if (msg[3] == win || (swin >= 0 && msg[3] == swin) ||
-                    (tmwin >= 0 && msg[3] == tmwin)) {
+                    (tmwin >= 0 && msg[3] == tmwin) || (abwin >= 0 && msg[3] == abwin)) {
                     GRECT r;
                     r.g_x = msg[4]; r.g_y = msg[5]; r.g_w = msg[6]; r.g_h = msg[7];
                     if (msg[3] == win) redraw(&r);
                     else if (msg[3] == tmwin) tm_redraw_area(&r, tm_draw_all);
+                    else if (msg[3] == abwin) ab_redraw_area(&r);
                     else s_redraw_area(&r, s_draw_all);
                 }
                 break;
             case WM_CLOSED:
                 if (swin >= 0 && msg[3] == swin) settings_close(1);
                 if (tmwin >= 0 && msg[3] == tmwin) tm_close();
+                if (abwin >= 0 && msg[3] == abwin) ab_close();
                 break;
             case WM_MOVED:
                 if (swin >= 0 && msg[3] == swin) settings_moved(msg);
                 if (tmwin >= 0 && msg[3] == tmwin) tm_moved(msg);
+                if (abwin >= 0 && msg[3] == abwin) ab_moved(msg);
                 break;
             case WM_TOPPED:
-                if ((swin >= 0 && msg[3] == swin) || (tmwin >= 0 && msg[3] == tmwin)) {
+                if ((swin >= 0 && msg[3] == swin) || (tmwin >= 0 && msg[3] == tmwin) ||
+                    (abwin >= 0 && msg[3] == abwin)) {
                     wind_set(msg[3], WF_TOP, 0, 0, 0, 0);
                     break;
                 }
@@ -6900,10 +7192,14 @@ int main(void)
         else if ((ev & MU_BUTTON) && !quit && (mb & 1) && tmwin >= 0 &&
                  wind_find(mx, my) == tmwin)
             tm_click(mx, my);
+        else if ((ev & MU_BUTTON) && !quit && (mb & 1) && abwin >= 0 &&
+                 wind_find(mx, my) == abwin)
+            ab_click(mx, my);
         if (ev & MU_KEYBD) {                 /* to the window in front */
             short top = -1, d;
             wind_get(0, WF_TOP, &top, &d, &d, &d);
-            if (tmwin >= 0 && (top == tmwin || swin < 0)) tm_key(kr);
+            if (abwin >= 0 && (top == abwin || (swin < 0 && tmwin < 0))) ab_key(kr);
+            else if (tmwin >= 0 && (top == tmwin || swin < 0)) tm_key(kr);
             else if (swin >= 0) settings_key(kr);
         }
 
@@ -6953,10 +7249,8 @@ int main(void)
                     shot_close = 200;
                     quit = bar_menu(r_start.g_x);
                     shot_close = 0;
-                } else if (c == 'A') {                 /* About GoMiNT */
-                    shot_close = 200;
-                    about_panel();
-                    shot_close = 0;
+                } else if (c == 'A') {                 /* About GoMiNT, again: closed */
+                    if (abwin >= 0) ab_close(); else ab_open();
                 } else if (c == 'M' && ntasks) {       /* the first task's menu */
                     shot_close = 200;
                     task_menu(0);
@@ -7021,6 +7315,7 @@ int main(void)
     }
 
     dhst_exit();
+    ab_close();
     tm_close();
     settings_close(0);
     reserve_desk(0);

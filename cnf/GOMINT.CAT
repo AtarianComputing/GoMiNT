@@ -18,6 +18,7 @@ banner      = text | GoMiNT | Menu banner | The vertical text down the left of t
 position    = choice bottom=Bottom;top=Top | bottom | Position | Which edge of the screen the bar sits on.
 ontop       = bool 1 0 | 1 | Keep above windows | Keep the bar above all windows (XaAES only).
 autohide    = bool 1 0 | 0 | Hide automatically | The bar shrinks to a thin line at the screen edge and comes back when the mouse touches it. Windows can then use the whole screen.
+hidedelay   = choice 0.25=A quarter second;0.5=Half a second;1=1 second;2=2 seconds;3=3 seconds;5=5 seconds | 0.5 | Hide after | How long the bar stays after the mouse leaves it, when it hides automatically.
 noshow      = list | | Hidden programs | Programs that get no task button. To add one, right-click its task button and choose Do not show; Change gives one its button back.
 accessories = bool 1 0 | 0 | Show accessories | Give desk accessories their own task buttons.
 clock       = choice 12=12-hour;24=24-hour | 12 | Clock | 12-hour clock with AM/PM, or 24-hour.

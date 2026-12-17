@@ -21,6 +21,7 @@ font_small = JINN08.FNT   # panel details (Jinnee 8)
 banner      = GoMiNT      # vertical banner in the Start menu
 ontop       = 1           # keep the bar above all windows (XaAES WF_TOPMOST)
 autohide    = 0           # 1 = shrink to a line at the screen edge until the mouse touches it
+#hidedelay  = 0.5         # seconds the bar stays after the mouse leaves it (auto-hide)
 #noshow     = THING; XAAESNAP   # programs without a task button (right-click > Do not show)
 documents   = 15          # how many recent documents to remember (1-30)
 

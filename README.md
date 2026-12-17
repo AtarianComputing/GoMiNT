@@ -107,8 +107,9 @@ MiNT and XaAES as well.
   with `position = top`).
 - **Auto-hide** (`autohide = 1`, Hide automatically on the GoMiNT tab): the
   bar shrinks to a 2 px line at the screen edge two seconds after start and
-  half a second after the mouse leaves it, and comes back when the mouse
-  touches the line. It leaves the work area alone, so windows can use the
+  half a second after the mouse leaves it (`hidedelay =`, Hide after on the
+  GoMiNT tab: a quarter of a second up to 5 seconds), and comes back when
+  the mouse touches the line. It leaves the work area alone, so windows can use the
   whole screen; the meters stop drawing while it's hidden.
 
 ## The Start menu
@@ -129,7 +130,7 @@ open its submenu, click to choose, and click outside or press Esc to close.
 | `#documents`        | Recently opened documents (see below)                    |
 | `#apps`             | The last 12 programs started from GoMiNT (`#recent` still works) |
 | `#settings`         | Opens the settings window                                |
-| `#about`            | About GoMiNT: the version and a short guide to using the bar |
+| `#about`            | About GoMiNT: a window with the version, how to use the bar and which optional patches are installed |
 | `#taskman`          | The Task Manager                                         |
 | `#hideothers` `#showall` `#quit` | Built-in commands                    |
 | `#shutdown`         | Shut Down or Restart: every app is asked to quit, then MiNT halts or reboots |
@@ -341,6 +342,7 @@ accessories = 0 | 1
 clock       = 12 | 24
 ontop       = 1 | 0
 autohide    = 0 | 1
+hidedelay   = 0.5                             (seconds the bar stays after the mouse leaves; 0.25-30)
 noshow      = THING; XAAESNAP                 (programs without a task button)
 documents   = 15                              (recent documents, 1-30)
 manage      = MiNT; XaAES                     (config tabs GoMiNT may edit; default none)
