@@ -61,22 +61,22 @@
 ................
 
 @ folder
-................
-................
-..PPPPP.........
-.PfffffP........
-.PFFFFFFPPPPPPP.
-.PfffffffffffFP.
-.PfFFFFFFFFFFpP.
-.PfFFFFFFFFFFpP.
-.PfFFFFFFFFFFpP.
-.PfFFFFFFFFFFpP.
-.PfFFFFFFFFFFpP.
-.PfFFFFFFFFFFpP.
-.PfpppppppppppP.
-.PPPPPPPPPPPPPP.
-................
-................
+...##...........
+.#Omm##..##.....
+.#qOOmm##mq##...
+.#qqqOOmmmmqm#..
+.#qqqqqOOmmmm#..
+.#qqqqqqqOOmm#..
+.#qqqqqqqqq#m#..
+.#qqqqqqqqm#M#..
+.#qqqqqqqqm#M#..
+.#qqqqqqqqm#M#..
+.#Mmqqqqqqm#M#..
+..##Mmqqqqm#M#..
+....##Mmqqm#M#3.
+......##Mmm#M#33
+........##M#M#33
+..........###33.
 
 @ app
 ................

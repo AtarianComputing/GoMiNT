@@ -21,7 +21,7 @@ BIGFILE = 'cicons'
 
 # hand-made minis: name in the collection, or (name, new name)
 HAND = [
-    '*.ACC', '*.APP', 'VT52', 'QED', 'FOLDER',
+    '*.ACC', '*.APP', 'VT52', 'QED',
     '1STVIEW', 'ADAMAS', 'AFTP', 'ArtWorx', 'BUBBLE', 'CAB', 'CALAMUS', 'CALC',
     'CAT', 'CHATWIN', 'CONNECT', 'COPS', 'DIALER', 'DISKUTIL', 'EASE', 'EMAILER',
     'EVEREST', 'FIFFI', 'FIND_IT', 'GEMVIEW', 'Gemini', 'GET_IP', 'HYP',

@@ -13,22 +13,18 @@ static const ARTPEN art_pal[] = {
     { 'A', 106, 11 },  /* #669933 */
     { 'B',  67,  4 },  /* #3366CC */
     { 'D',  70,  3 },  /* #339933 */
-    { 'F', 146,  5 },  /* #9999FF */
     { 'G',  39,  3 },  /* #00CC00 */
     { 'M', 113,  3 },  /* #66CC66 */
     { 'O',  21,  1 },  /* #003300 */
-    { 'P',  59,  1 },  /* #333366 */
     { 'S', 149,  3 },  /* #99CC66 */
     { 'Y', 225,  6 },  /* #FFFF00 */
     { 'a',  63, 11 },  /* #336600 */
     { 'd',  28, 11 },  /* #006633 */
     { 'e', 250,  0 },  /* #F2F2F2 */
-    { 'f', 188,  0 },  /* #CCCCFF */
     { 'g', 187,  8 },  /* #CCCCCC */
     { 'k', 222, 14 },  /* #FFCC99 */
     { 'm', 156,  3 },  /* #99FF99 */
     { 'n',  71, 11 },  /* #339966 */
-    { 'p', 103,  4 },  /* #6666CC */
     { 'q', 193,  0 },  /* #CCFFCC */
     { 's',  27, 11 },  /* #006600 */
     { 'v', 192,  0 },  /* #CCFF99 */
@@ -93,22 +89,22 @@ static const ARTICON art_icons[] = {
         "................",
     } },
     { "folder", {
-        "................",
-        "................",
-        "..PPPPP.........",
-        ".PfffffP........",
-        ".PFFFFFFPPPPPPP.",
-        ".PfffffffffffFP.",
-        ".PfFFFFFFFFFFpP.",
-        ".PfFFFFFFFFFFpP.",
-        ".PfFFFFFFFFFFpP.",
-        ".PfFFFFFFFFFFpP.",
-        ".PfFFFFFFFFFFpP.",
-        ".PfFFFFFFFFFFpP.",
-        ".PfpppppppppppP.",
-        ".PPPPPPPPPPPPPP.",
-        "................",
-        "................",
+        "...##...........",
+        ".#Omm##..##.....",
+        ".#qOOmm##mq##...",
+        ".#qqqOOmmmmqm#..",
+        ".#qqqqqOOmmmm#..",
+        ".#qqqqqqqOOmm#..",
+        ".#qqqqqqqqq#m#..",
+        ".#qqqqqqqqm#M#..",
+        ".#qqqqqqqqm#M#..",
+        ".#qqqqqqqqm#M#..",
+        ".#Mmqqqqqqm#M#..",
+        "..##Mmqqqqm#M#..",
+        "....##Mmqqm#M#3.",
+        "......##Mmm#M#33",
+        "........##M#M#33",
+        "..........###33.",
     } },
     { "app", {
         "................",
