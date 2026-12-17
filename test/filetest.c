@@ -12,11 +12,15 @@
 #include <time.h>
 #include <unistd.h>
 
+#ifndef FTEST_FILE
+#define FTEST_FILE "ftest.tmp"
+#endif
+
 static char buf[8192];
 
 int main(int argc, char **argv)
 {
-    const char *name = argc > 1 ? argv[1] : "ftest.tmp";
+    const char *name = argc > 1 ? argv[1] : FTEST_FILE;
     long secs = argc > 2 ? atol(argv[2]) : 60;
     long kbs = argc > 3 ? atol(argv[3]) : 64;
     long per = kbs * 1024 / 4, done, n;     /* 4 rounds a second */
