@@ -50,8 +50,10 @@ edits `mint.cnf` and `xaaes.cnf`.
 
   ![The bar's right-click menu](docs/img/bar-menu.png)
 - **Task Manager:** every process, as in Windows, with the share of the
-  CPU it used over the last second, its process ID and its memory. The
-  list updates every second; the line under it has the number of
+  CPU it used over the last second, its process ID, its memory (KB, or MB
+  from a megabyte on), and how much it read and wrote on drives (Disk) and
+  through sockets (Network) per second. Disk and Network need the kernel
+  patch below and show "-" without it. The list updates every second; the line under it has the number of
   processes, the total CPU usage (the same as the tray's) and free memory.
   - **Switch To** (or Return) brings a GEM program to the front; those
     have a window icon.
@@ -366,6 +368,17 @@ I/O counters. `kernel/apply-kstat.py <freemint tree>` patches `sys/`:
 - New `disk` line: reads and writes through the block cache (real disks).
 - New `file` line: Fread/Fwrite on files of real drives, on any filesystem
   including hostfs.
+
+`kernel/apply-procio.py <freemint tree>` (after `apply-kstat.py`) counts
+the bytes each process reads and writes, for the Task Manager's Disk and
+Network columns:
+
+- Fread/Fwrite on files of real drives count as disk; on sockets, and
+  Fsendto/Fsendmsg/Frecvfrom/Frecvmsg, as network.
+- `u:\kern\<pid>\io` shows them as in Linux: `read_bytes`, `write_bytes`,
+  `net_rx_bytes`, `net_tx_bytes`.
+- The four counters go at the end of `struct proc`, after its kernel stack,
+  so no field that modules use moves.
 
 `kernel/build-kernel.sh` builds `mintara.prg` in the WSL workbench and
 installs it into ARAnyM, keeping the original as `mintara.prg.orig`.

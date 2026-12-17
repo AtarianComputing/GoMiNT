@@ -6170,7 +6170,10 @@ typedef struct {
     short pid, app;                      /* app: AES id, -1 none */
     char  name[16];
     unsigned long ms, kb;                /* CPU time so far, memory */
+    unsigned long disk, net;             /* bytes read + written so far */
+    long dps, nps;                       /* bytes a second, -1 not known */
     short pct;                           /* last second, -1 not known yet */
+    short has_io;                        /* the kernel has /kern/<pid>/io */
 } TMPROC;
 
 static TMPROC tmv[TM_MAX], tm_new[TM_MAX];
@@ -6227,7 +6230,16 @@ static void tm_sample(void)
         while ((de = readdir(dp)) != NULL && n < TM_MAX) {
             if (!isdigit((unsigned char)de->d_name[0])) continue;
             snprintf(name, sizeof name, "%.8s\\stat", de->d_name);
-            if (read_kern(name, buf, sizeof buf) > 0 && tm_parse(buf, &tm_new[n])) n++;
+            if (read_kern(name, buf, sizeof buf) > 0 && tm_parse(buf, &tm_new[n])) {
+                TMPROC *t = &tm_new[n++];
+                unsigned long r, w, rx, tx;
+                snprintf(name, sizeof name, "%.8s\\io", de->d_name);
+                t->has_io = read_kern(name, buf, sizeof buf) > 0 &&
+                            kv(buf, "read_bytes", &r) && kv(buf, "write_bytes", &w) &&
+                            kv(buf, "net_rx_bytes", &rx) && kv(buf, "net_tx_bytes", &tx);
+                t->disk = t->has_io ? r + w : 0;
+                t->net = t->has_io ? rx + tx : 0;
+            }
         }
         closedir(dp);
     }
@@ -6238,11 +6250,18 @@ static void tm_sample(void)
     for (i = 0; i < n; i++) {
         TMPROC *t = &tm_new[i];
         t->pct = -1;
+        t->dps = t->nps = -1;
         for (k = 0; span > 0 && k < ntmv; k++)
             if (tmv[k].pid == t->pid && !strcmp(tmv[k].name, t->name)) {
                 d = t->ms >= tmv[k].ms ? t->ms - tmv[k].ms : 0;
                 t->pct = (short)((d * 100 + span / 2) / span);
                 if (t->pct > 100) t->pct = 100;
+                if (t->has_io && tmv[k].has_io) {
+                    d = t->disk >= tmv[k].disk ? t->disk - tmv[k].disk : 0;
+                    t->dps = (long)((unsigned long long)d * 1000 / span);
+                    d = t->net >= tmv[k].net ? t->net - tmv[k].net : 0;
+                    t->nps = (long)((unsigned long long)d * 1000 / span);
+                }
                 break;
             }
         t->app = t->pid > 0 ? appl_find((const char *)(0xFFFF0000UL | (unsigned short)t->pid)) : -1;
@@ -6288,26 +6307,46 @@ static int tm_enabled(short b)
 
 /* ---- drawing ---- */
 #define TM_X_NAME 24
-#define TM_X_PID  (TM_X_NAME + 140)      /* right edges of the number columns */
-#define TM_X_CPU  (TM_X_PID + 52)
-#define TM_X_MEM  (TM_X_CPU + 76)
+#define TM_X_PID  (TM_X_NAME + 116)      /* right edges of the number columns */
+#define TM_X_CPU  (TM_X_PID + 44)
+#define TM_X_MEM  (TM_X_CPU + 72)
+#define TM_X_DISK (TM_X_MEM + 78)
+#define TM_X_NET  (TM_X_DISK + 78)
+
+/* memory: KB up to a megabyte, then MB */
+static void tm_fmt_mem(char *b, size_t n, unsigned long kb)
+{
+    if (kb < 1024) snprintf(b, n, "%lu KB", kb);
+    else if (kb < 10240) snprintf(b, n, "%lu.%lu MB", kb / 1024, kb % 1024 * 10 / 1024);
+    else snprintf(b, n, "%lu MB", kb / 1024);
+}
+
+/* bytes a second as KB/s or MB/s */
+static void tm_fmt_rate(char *b, size_t n, long bps)
+{
+    unsigned long v = (unsigned long)bps;
+    if (bps < 0) snprintf(b, n, "-");
+    else if (v == 0) snprintf(b, n, "0 KB/s");
+    else if (v < 10240) snprintf(b, n, "%lu.%lu KB/s", v / 1024, v % 1024 * 10 / 1024);
+    else if (v < 1048576) snprintf(b, n, "%lu KB/s", v / 1024);
+    else snprintf(b, n, "%lu.%lu MB/s", v / 1048576, v % 1048576 * 10 / 1048576);
+}
 
 static void tm_rtext(short right, short y, const char *t, short c)
 {
     s_text(right - text_width(t), y, t, c, 0);
 }
 
-/* a column heading from x1 to x2; the text starts at tx, or ends there */
-static void tm_head(short x1, short x2, short tx, int right, const char *t)
+/* a column heading from x1 to x2, its text in the middle */
+static void tm_head(short x1, short x2, const char *t)
 {
     GRECT r;
-    short ty = tm_list_r.g_y - TM_HEAD + (TM_HEAD - s_small_h()) / 2;
     r.g_x = x1; r.g_y = tm_list_r.g_y - TM_HEAD; r.g_w = x2 - x1; r.g_h = TM_HEAD;
     fill(r.g_x + 1, r.g_y + 1, r.g_w - 2, r.g_h - 2, C_LWHITE);
     bevel(&r, 0);
     cur_font = &font_small;
-    if (right) tm_rtext(tx, ty, t, C_BLACK);
-    else s_text(tx, ty, t, C_BLACK, 0);
+    /* font_draw centres capitals on an hchar line */
+    s_text(x1 + (r.g_w - text_width(t)) / 2, r.g_y + (TM_HEAD - hchar) / 2, t, C_BLACK, 0);
     cur_font = &font_normal;
 }
 
@@ -6319,10 +6358,12 @@ static void tm_draw_list(void)
     short busy = st.load;
     unsigned long fr = st.have_mem ? st.mem_free : st.largest;
 
-    tm_head(r.g_x, x0 + TM_X_PID - 40, x0 + TM_X_NAME, 0, "Process");
-    tm_head(x0 + TM_X_PID - 40, x0 + TM_X_PID + 6, x0 + TM_X_PID, 1, "PID");
-    tm_head(x0 + TM_X_PID + 6, x0 + TM_X_CPU + 6, x0 + TM_X_CPU, 1, "CPU");
-    tm_head(x0 + TM_X_CPU + 6, r.g_x + r.g_w, x0 + TM_X_MEM, 1, "Memory");
+    tm_head(r.g_x, x0 + TM_X_PID - 34, "Process");
+    tm_head(x0 + TM_X_PID - 34, x0 + TM_X_PID + 6, "PID");
+    tm_head(x0 + TM_X_PID + 6, x0 + TM_X_CPU + 6, "CPU");
+    tm_head(x0 + TM_X_CPU + 6, x0 + TM_X_MEM + 6, "Memory");
+    tm_head(x0 + TM_X_MEM + 6, x0 + TM_X_DISK + 6, "Disk");
+    tm_head(x0 + TM_X_DISK + 6, r.g_x + r.g_w, "Network");
 
     frame(r.g_x, r.g_y, r.g_w, r.g_h, C_BLACK);
     fill(r.g_x + 1, r.g_y + 1, r.g_w - 2, r.g_h - 2, C_WHITE);
@@ -6335,14 +6376,18 @@ static void tm_draw_list(void)
         if (hi) fill(x0, y, w, S_ROW, C_BLUE);
         if (t->app >= 0) draw_icon(IC_APP, x0 + 4, y + 2, hi);
         cur_font = &font_normal;
-        gtext_fit(x0 + TM_X_NAME, ty, t->name, TM_X_PID - 44 - TM_X_NAME, fg, 0);
+        gtext_fit(x0 + TM_X_NAME, ty, t->name, TM_X_PID - 38 - TM_X_NAME, fg, 0);
         snprintf(b, sizeof b, "%d", t->pid);
         tm_rtext(x0 + TM_X_PID, ty, b, fg);
         if (t->pct >= 0) snprintf(b, sizeof b, "%d%%", t->pct);
         else strcpy(b, "-");
         tm_rtext(x0 + TM_X_CPU, ty, b, fg);
-        fmt_kb(b, sizeof b, t->kb);
+        tm_fmt_mem(b, sizeof b, t->kb);
         tm_rtext(x0 + TM_X_MEM, ty, b, fg);
+        tm_fmt_rate(b, sizeof b, t->dps);
+        tm_rtext(x0 + TM_X_DISK, ty, b, fg);
+        tm_fmt_rate(b, sizeof b, t->nps);
+        tm_rtext(x0 + TM_X_NET, ty, b, fg);
     }
     sb_draw(&tm_list_r, TM_ROWS, ntmv, tm_top);
 
@@ -6430,7 +6475,7 @@ static void tm_layout(void)
     }
 }
 
-static short tm_work_w(void) { return S_M + TM_X_MEM + 8 + S_SBW + 4 + S_M; }
+static short tm_work_w(void) { return S_M + TM_X_NET + 8 + S_SBW + 4 + S_M; }
 static short tm_work_h(void)
 {
     return S_M + TM_HEAD + TM_ROWS * S_ROW + 4 + 4 + s_small_h() + 4 + 6 + hchar + 7 + S_M;
