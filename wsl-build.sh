@@ -21,14 +21,30 @@ esac
 make -B -o gomint_art.h CROSS=m68k-atari-mintelf- DEFS="$DEFS" gomint.app 2>&1 | grep -v "Wformat-truncation\|^ *[0-9]* |\|^ *|\|In function\|note:" || true
 ls -l gomint.app
 if [ "$MODE" = raven ]; then
-    R=$SRC/dist/raven/GOMINT
-    mkdir -p "$R/CNF"
-    cp gomint.app "$R/GOMINT.APP"
-    cp "$SRC/gomint.cnf" "$R/GOMINT.CNF"
-    cp "$SRC"/cnf/*.CAT "$R/CNF/"
-    cp "$SRC/icons/GMICONS.RSC" "$SRC"/test-fonts/*.FNT "$R/"
-    cd "$SRC/dist/raven" && python3 -c "import shutil; shutil.make_archive('../gomint-raven', 'zip', '.')"
+    # Packed on WSL's own disk, then copied in and read back: a file written
+    # straight into the synced folder has come out cut short.
+    P=$HOME/gomint/pkg; rm -rf "$P"; mkdir -p "$P/GOMINT/CNF"
+    cp gomint.app "$P/GOMINT/GOMINT.APP"
+    cp "$SRC/gomint.cnf" "$P/GOMINT/GOMINT.CNF"
+    cp "$SRC"/cnf/*.CAT "$P/GOMINT/CNF/"
+    cp "$SRC/icons/GMICONS.RSC" "$SRC"/test-fonts/*.FNT "$P/GOMINT/"
+    (cd "$P" && python3 -c "import shutil; shutil.make_archive('$HOME/gomint/gomint', 'zip', '.')")
     VER=$(sed -n 's/^#define GOMINT_VERSION "\(.*\)"$/\1/p' "$SRC/gomint.c")
-    cp "$SRC/dist/gomint-raven.zip" "$SRC/dist/gomint-$VER.zip"
+    mkdir -p "$SRC/dist"
+    for Z in gomint-raven.zip "gomint-$VER.zip"; do
+        cp "$HOME/gomint/gomint.zip" "$SRC/dist/$Z.tmp"
+        mv -f "$SRC/dist/$Z.tmp" "$SRC/dist/$Z"
+    done
+    sync; sleep 2
+    for Z in gomint-raven.zip "gomint-$VER.zip"; do
+        python3 - "$HOME/gomint/gomint.zip" "$SRC/dist/$Z" <<'PY'
+import sys, zipfile, filecmp
+good, out = sys.argv[1:]
+assert filecmp.cmp(good, out, shallow=False), out + ': not the zip that was built'
+bad = zipfile.ZipFile(out).testzip()
+assert bad is None, out + ': damaged at ' + bad
+print('checked', out)
+PY
+    done
     ls -l "$SRC/dist/gomint-raven.zip" "$SRC/dist/gomint-$VER.zip"
 fi
