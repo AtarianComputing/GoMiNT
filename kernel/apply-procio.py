@@ -55,7 +55,7 @@ patch('dosfile.c', [("""	r = xdd_read (f, buf, count);
 		file_stat_rbytes += r;
 		get_curproc()->io_rdisk += r;
 	}
-	else if (r > 0 && f->dev == &sockdev)
+	else if (r > 0 && (f->dev == &sockdev || (FILE_ON_DRIVE (f) && file_on_netfs (f))))
 		get_curproc()->io_rnet += r;
 	return r;"""), ("""		r = xdd_write (f, buf, count);
 		if (r > 0 && FILE_STAT_DRIVE (f))
@@ -69,7 +69,7 @@ patch('dosfile.c', [("""	r = xdd_read (f, buf, count);
 			file_stat_wbytes += r;
 			get_curproc()->io_wdisk += r;
 		}
-		else if (r > 0 && f->dev == &sockdev)
+		else if (r > 0 && (f->dev == &sockdev || (FILE_ON_DRIVE (f) && file_on_netfs (f))))
 			get_curproc()->io_wnet += r;""")])
 
 patch('ipc_socket.c', [
