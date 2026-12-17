@@ -2163,9 +2163,10 @@ static void open_sub(short level, short i)
  * Run a menu until the user picks something or clicks outside.
  * On success the chosen item is copied to *out (caller frees path/args).
  */
+static short sub_first = -1;          /* run_menu: open this item's submenu first */
 #ifdef SHOTS
-static short shot_close;
-static short shot_sub = -1;           /* test builds: open this item's submenu */              /* test builds: close menu after n polls */
+static short shot_close;              /* test builds: close menu after n polls */
+static short shot_pclose;             /* test builds: close the panel after n ticks */
 static short shot_net = -1;          /* test builds: forced network lights */
 static short shot_io = -1;           /* test builds: forced drive light */
 #endif
@@ -2211,13 +2212,11 @@ static int run_menu(MLIST *root, short x, short y, int banner, MITEM *out)
         return 0;
     }
 
-#ifdef SHOTS
-    if (shot_sub >= 0 && shot_sub < root->n && has_sub(&root->it[shot_sub])) {
-        set_sel(0, shot_sub);
-        open_sub(0, shot_sub);
+    if (sub_first >= 0 && sub_first < root->n && has_sub(&root->it[sub_first])) {
+        set_sel(0, sub_first);
+        open_sub(0, sub_first);
     }
-    shot_sub = -1;
-#endif
+    sub_first = -1;
     while (!done) {
         short level = -1, i, L;
 
@@ -6192,6 +6191,162 @@ static void tray_menu(short slot)
     ml_free(&m);
 }
 
+/* ---- tray panels in a window ------------------------------------------
+ * run_menu holds XaAES's screen and mouse locks while it is open, which is
+ * fine for a menu but froze every other program for as long as a panel
+ * stayed up.  A panel is now a small window: it updates from the main
+ * loop and the rest of the system keeps running.  A click outside it,
+ * Esc or its tray icon closes it; Drives opens the menu for its submenu. */
+static short pwin = -1, pslot = -1, pwin_item;
+static OPENMENU pom;                     /* the panel's list and place */
+static MLIST pm;
+static void (*const panel_builders[TR_N])(MLIST *) = { disk_panel, cpu_panel, mem_panel, net_panel };
+
+/* draw through the window's rectangle list, as tm_redraw_area does */
+static void win_paint(short w, const GRECT *area, void (*draw)(void))
+{
+    GRECT r, scr;
+    short clip[4];
+    scr.g_x = scr.g_y = 0; scr.g_w = scr_w; scr.g_h = scr_h;
+    wind_update(BEG_UPDATE);
+    graf_mouse(M_OFF, NULL);
+    wind_get(w, WF_FIRSTXYWH, &r.g_x, &r.g_y, &r.g_w, &r.g_h);
+    while (r.g_w > 0 && r.g_h > 0) {
+        if (clip_rect(area, &r) && clip_rect(&scr, &r)) {
+            clip[0] = r.g_x; clip[1] = r.g_y;
+            clip[2] = r.g_x + r.g_w - 1; clip[3] = r.g_y + r.g_h - 1;
+            set_clip(1, clip);
+            draw();
+        }
+        wind_get(w, WF_NEXTXYWH, &r.g_x, &r.g_y, &r.g_w, &r.g_h);
+    }
+    set_clip(0, clip);
+    graf_mouse(M_ON, NULL);
+    wind_update(END_UPDATE);
+}
+
+static void pwin_draw_all(void) { draw_menu(&pom); }
+static void pwin_draw_one(void) { draw_item(&pom, pwin_item); }
+
+static void pwin_redraw_item(short i)
+{
+    GRECT r;
+    if (i < 0) return;
+    item_rect(&pom, i, &r);
+    pwin_item = i;
+    win_paint(pwin, &r, pwin_draw_one);
+}
+
+static void panel_close(void)
+{
+    if (pwin < 0) return;
+    wind_close(pwin);
+    wind_delete(pwin);
+    pwin = pslot = -1;
+    ml_free(&pm);
+}
+
+static int panel_open(short slot)
+{
+    short x, y, lo = menu_ceil(), hi = menu_floor(), ox, oy, ow, oh;
+
+    memset(&pm, 0, sizeof pm);
+    panel_builders[slot](&pm);
+    memset(&pom, 0, sizeof pom);
+    pom.m = &pm;
+    pom.sel = -1;
+    menu_size(&pom);
+    x = r_tslot[slot].g_x;                   /* placed as open_menu does */
+    y = menu_y(scr_h);
+    if (x + pom.r.g_w > scr_w) x = scr_w - pom.r.g_w;
+    if (x < 0) x = 0;
+    if (y + pom.r.g_h > hi) y = hi - pom.r.g_h;
+    if (y < lo) y = lo;
+    pom.r.g_x = x; pom.r.g_y = y;
+
+    if (!wind_calc(WC_BORDER, 0, x, y, pom.r.g_w, pom.r.g_h, &ox, &oy, &ow, &oh) || ow <= 0) {
+        ox = x; oy = y; ow = pom.r.g_w; oh = pom.r.g_h;
+    }
+    pwin = wind_create(0, ox, oy, ow, oh);
+    if (pwin < 0) { ml_free(&pm); return 0; }
+    wind_set(pwin, WF_BEVENT, 1, 0, 0, 0);   /* clicks without taking the focus */
+    wind_set(pwin, WF_TOPMOST, 1, 0, 0, 0);  /* XaAES: above the other windows */
+    wind_open(pwin, ox, oy, ow, oh);
+    pslot = slot;
+    return 1;
+}
+
+/* a tray icon: open its panel, or close it when it is already open */
+static void tray_click(short slot)
+{
+    short was = pslot;
+    panel_close();
+    if (was == slot) return;
+    if (!panel_open(slot)) tray_menu(slot);  /* no window to be had: as a menu */
+}
+
+/* every 250 ms: rebuild the rows and redraw the ones that changed */
+static void panel_refresh(void)
+{
+    MLIST t;
+    short i;
+
+    memset(&t, 0, sizeof t);
+    panel_builders[pslot](&t);
+    if (t.n != pm.n) {                       /* rows came or went: open it again */
+        short s = pslot;
+        ml_free(&t);
+        panel_close();
+        panel_open(s);
+        return;
+    }
+    for (i = 0; i < pm.n; i++) {
+        MITEM *a = &pm.it[i], *b = &t.it[i];
+        if (a->kind != b->kind || !a->disabled) continue;
+        if (strcmp(a->label, b->label) || a->action != b->action || a->kind == K_GRAPH) {
+            strcpy(a->label, b->label);
+            a->action = b->action;
+            pwin_redraw_item(i);
+        }
+    }
+    ml_free(&t);
+}
+
+/* while a panel is open, every 50 ms: highlight under the mouse, and a
+ * button down anywhere but the panel and the bar closes it (clicks on
+ * other programs' windows never reach GoMiNT as events) */
+static void panel_poll(void)
+{
+    short mx, my, mb, i = -1, old;
+
+    /* the VDI's view of the mouse: XaAES's graf_mkstate leaves out
+     * buttons pressed over another program's window */
+    vq_mouse(vh, &mb, &mx, &my);
+    if (in_rect(mx, my, &pom.r)) {
+        i = item_at(&pom, mx, my);
+        if (i >= 0 && (pm.it[i].kind == K_SEP || pm.it[i].disabled)) i = -1;
+    } else if ((mb & 3) && !(mx >= bx && mx < bx + bw && my >= by && my < by + bh)) {
+        panel_close();
+        return;
+    }
+    if (i != pom.sel) {
+        old = pom.sel;
+        pom.sel = i;
+        pwin_redraw_item(old);
+        pwin_redraw_item(i);
+    }
+}
+
+static void panel_click(short mx, short my)
+{
+    short i = item_at(&pom, mx, my), slot = pslot;
+    if (i >= 0 && has_sub(&pm.it[i])) {      /* Drives: the menu, submenu open */
+        panel_close();
+        sub_first = i;
+        tray_menu(slot);
+    }
+}
+
 static void quick_click(short i)
 {
     MITEM it = quick.it[i];
@@ -6208,9 +6363,10 @@ static int click(short mx, short my, short buttons)
 {
     short i;
 
-    if (in_rect(mx, my, &r_start)) return (buttons & 2) ? bar_menu(r_start.g_x) : start_menu();
     for (i = 0; i < TR_N; i++)
-        if (in_rect(mx, my, &r_tslot[i])) { tray_menu(i); return 0; }
+        if (in_rect(mx, my, &r_tslot[i])) { tray_click(i); return 0; }
+    panel_close();                           /* anything else on the bar */
+    if (in_rect(mx, my, &r_start)) return (buttons & 2) ? bar_menu(r_start.g_x) : start_menu();
     if (in_rect(mx, my, &r_tray)) { clock_menu(); return 0; }
     for (i = 0; i < quick.n && i < 16; i++)
         if (in_rect(mx, my, &r_quick[i])) { quick_click(i); return 0; }
@@ -7462,18 +7618,24 @@ int main(void)
         /* auto-hide watches the mouse every 125 ms (XaAES sends mouse
          * rectangle events only to the program in front, which the bar
          * never is); the meters still tick every 250 ms */
+        /* an open tray panel is polled every 50 ms (see panel_poll) */
         int tick = 1;
+        long period = pwin >= 0 ? 50L : opt_autohide ? 125L : 250L;
         ev = evnt_multi(MU_MESAG | MU_BUTTON | MU_TIMER | MU_KEYBD,
                         0x101, 3, 0,             /* any button down: with bit 8
                                                   * set the event is
                                                   * (buttons & 3) != 0 */
                         0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                        msg, opt_autohide ? 125L : 250L, &mx, &my, &mb, &ks, &kr, &nc);
-        if ((ev & MU_TIMER) && opt_autohide) {
-            static short half;
+                        msg, period, &mx, &my, &mb, &ks, &kr, &nc);
+        if (ev & MU_TIMER) {                 /* the meters tick every 250 ms */
+            static long elapsed;
+            elapsed += period;
+            tick = elapsed >= 250;
+            if (tick) elapsed = 0;
+        }
+        if ((ev & MU_TIMER) && opt_autohide && pwin < 0) {   /* not while a panel is up */
             GRECT sr;
             short qx, qy, qb, qk;
-            tick = (half ^= 1);
             graf_mkstate(&qx, &qy, &qb, &qk);
             strip_rect(&sr);
             if (bar_hidden) {
@@ -7488,10 +7650,12 @@ int main(void)
             switch (msg[0]) {
             case WM_REDRAW:
                 if (msg[3] == win || (swin >= 0 && msg[3] == swin) ||
-                    (tmwin >= 0 && msg[3] == tmwin) || (abwin >= 0 && msg[3] == abwin)) {
+                    (tmwin >= 0 && msg[3] == tmwin) || (abwin >= 0 && msg[3] == abwin) ||
+                    (pwin >= 0 && msg[3] == pwin)) {
                     GRECT r;
                     r.g_x = msg[4]; r.g_y = msg[5]; r.g_w = msg[6]; r.g_h = msg[7];
                     if (msg[3] == win) redraw(&r);
+                    else if (msg[3] == pwin) win_paint(pwin, &r, pwin_draw_all);
                     else if (msg[3] == tmwin) tm_redraw_area(&r, tm_draw_all);
                     else if (msg[3] == abwin) ab_redraw_area(&r);
                     else s_redraw_area(&r, s_draw_all);
@@ -7539,6 +7703,11 @@ int main(void)
             short b;
             do graf_mkstate(&mx, &my, &b, &ks); while (b & 3);
             quit = click(mx, my, mb);
+        } else if ((ev & MU_BUTTON) && !quit && (mb & 1) && pwin >= 0 &&
+                   wind_find(mx, my) == pwin) {
+            short b;
+            do graf_mkstate(&mx, &my, &b, &ks); while (b & 3);
+            panel_click(mx, my);
         } else if ((ev & MU_BUTTON) && !quit && (mb & 1) && swin >= 0 &&
                    wind_find(mx, my) == swin)
             settings_click(mx, my);
@@ -7548,7 +7717,9 @@ int main(void)
         else if ((ev & MU_BUTTON) && !quit && (mb & 1) && abwin >= 0 &&
                  wind_find(mx, my) == abwin)
             ab_click(mx, my);
-        if (ev & MU_KEYBD) {                 /* to the window in front */
+        if ((ev & MU_KEYBD) && pwin >= 0 && (kr & 0xff) == 27)
+            panel_close();                   /* Esc: the open panel */
+        else if (ev & MU_KEYBD) {            /* to the window in front */
             short top = -1, d;
             wind_get(0, WF_TOP, &top, &d, &d, &d);
             if (abwin >= 0 && (top == abwin || (swin < 0 && tmwin < 0))) ab_key(kr);
@@ -7567,9 +7738,10 @@ int main(void)
                 Fclose((short)fd);
                 Fdelete("c:\\gomint\\open.txt");
                 if (c >= '0' && c < '0' + TR_N) {
-                    shot_close = 200;
-                    tray_menu(c - '0');
-                    shot_close = 0;
+                    tray_click(c - '0');
+                    shot_pclose = 16;                  /* closed again after 4 s */
+                } else if (c == 'x') {                 /* close the open panel */
+                    panel_close();
                 } else if (c == 'h' || c == 'r' || c == 'H' || c == 'R') {
                     shot_force = c == 'H' || c == 'R';  /* capitals: go ahead */
                     begin_shutdown(c == 'h' || c == 'H' ? SHUT_POWER : SHUT_BOOT);
@@ -7615,7 +7787,7 @@ int main(void)
                 } else if (c == 'T') {                 /* run C:\gomint\set.txt */
                     settings_test();
                 } else if (c == 'P') {                 /* the Start menu, first submenu open */
-                    shot_sub = 0;
+                    sub_first = 0;
                     shot_close = 200;
                     start_menu();
                     shot_close = 0;
@@ -7717,7 +7889,9 @@ int main(void)
 #ifdef SHOTS
             if (shot_net >= 0) st.net_led = shot_net;
             if (shot_io >= 0) st.io_led = shot_io;
+            if (shot_pclose && --shot_pclose == 0) panel_close();
 #endif
+            if (pwin >= 0) panel_refresh();
             if (st.ticks == 0) shutdown_tick();
             if (st.ticks == 0) {                 /* once a second */
                 time_t t = time(NULL);
@@ -7736,9 +7910,11 @@ int main(void)
             if (io != st.io_led) redraw_slot(TR_DRIVE);
             if (net != st.net_led) redraw_slot(TR_NETWORK);
         }
+        if ((ev & MU_TIMER) && pwin >= 0) panel_poll();
     }
 
     dhst_exit();
+    panel_close();
     ab_close();
     tm_close();
     settings_close(0);
