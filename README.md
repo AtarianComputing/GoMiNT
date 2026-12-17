@@ -76,7 +76,7 @@ patches](#optional-patches) only add features.
 - **Task Manager:** every process, as in Windows, with the share of the
   CPU it used over the last second, its process ID, its memory (KB, or MB
   from a megabyte on), and how much it read and wrote on drives (Disk) and
-  through sockets (Network) per second. Disk and Network need the kernel
+  over the network, through sockets or NFS (Network), per second. Disk and Network need the kernel
   patch below and show N/A without it. The list updates every second; the line under it has the number of
   processes, the total CPU usage (the same as the tray's) and free memory.
   - Click a column heading to sort by it, and again to reverse the order;
@@ -93,7 +93,8 @@ patches](#optional-patches) only add features.
   ![Task Manager](docs/img/task-manager.png)
 - **Tray:** a sunken well with four live utilities and the clock in a
   small bitmap font. They are sampled every 250 ms. Click one for a panel that
-  keeps updating while it is open.
+  keeps updating while it is open, and other programs keep running; click
+  anywhere else to close it.
   - **Drive:** its light flashes green on disk reads and writes. The panel
     has the Drives submenu and the KB read and written since GoMiNT started.
   - **CPU:** the tag shows the CPU from the `_CPU` cookie. The panel shows
@@ -397,7 +398,9 @@ the bytes each process reads and writes, for the Task Manager's Disk and
 Network columns:
 
 - Fread/Fwrite on files of real drives count as disk; on sockets, and
-  Fsendto/Fsendmsg/Frecvfrom/Frecvmsg, as network.
+  Fsendto/Fsendmsg/Frecvfrom/Frecvmsg, as network. So do Fread/Fwrite on
+  files of a network filesystem (NFS, such as a drive alias to
+  `u:\nfs\...`): the kernel asks each filesystem once with `FS_INFO`.
 - `u:\kern\<pid>\io` shows them as in Linux: `read_bytes`, `write_bytes`,
   `net_rx_bytes`, `net_tx_bytes`.
 - The four counters go at the end of `struct proc`, after its kernel stack,
@@ -514,9 +517,12 @@ features; without one, GoMiNT says N/A where its numbers would be, and
 | Kernel per-process I/O (`kernel/apply-procio.py`) | Task Manager Disk and Network N/A |
 | XaAES work area (`xaaes/apply-workarea.py`) | full-size windows can cover the bar |
 
+All three are offered to FreeMiNT as pull requests: the kernel counters as
+#473 and #474, the per-process I/O as #476 and the work area as #475.
+
 ## Requirements
 
-- FreeMiNT with XaAES (MagiC works without always-on-top).
+- FreeMiNT with XaAES.
 - 256 colours. Fewer colours fall back to the 16 standard pens.
 - 68020-68060.
 - A desktop with AV support (TeraDesk, Thing, jinnee) for opening documents
@@ -539,8 +545,7 @@ features; without one, GoMiNT says N/A where its numbers would be, and
 ## Releases
 
 Builds are published as GitHub releases of this repository: tag a version
-(`git tag v0.9 && git push origin v0.9`), then attach the zip that
+(`git tag v0.9.1 && git push origin v0.9.1`), then attach the zip that
 `wsl-build.sh raven` names after `GOMINT_VERSION`:
-`gh release create v0.9 dist/gomint-0.9.zip`. The repository is private,
-so its releases are seen only by people with access to it. `dist/` is not
-part of the tree.
+`gh release create v0.9.1 dist/gomint-0.9.1.zip`. `dist/` is not part of
+the tree.

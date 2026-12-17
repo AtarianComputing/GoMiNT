@@ -17,7 +17,7 @@
  *      right click  Bring to Front / Hide / Hide Others / Quit
  *  - A clock in a sunken tray at the right; click it for the date.
  *
- * Requires XaAES (or MagiC): appl_search, appl_control, WF_OWNER.
+ * Requires XaAES: appl_search, appl_control, WF_OWNER.
  * Documents and folders are opened through the AV protocol, so a
  * desktop such as TeraDesk, Thing or jinnee must be running for those.
  */
@@ -194,7 +194,7 @@ static const char *const builtin_appicons[][2] = {  /* used when nothing else ma
 };
 static char  opt_banner[24] = "GoMiNT";
 static char  opt_noshow[256];             /* programs without a task button: A;B */
-#define GOMINT_VERSION "0.9"
+#define GOMINT_VERSION "0.9.1"
 static char  opt_manage[80];              /* config pages GoMiNT may edit */
 
 static short start_down, shutdown_mode = -1;
