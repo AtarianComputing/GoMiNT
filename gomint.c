@@ -983,8 +983,8 @@ static void bevel(const GRECT *r, int sunken)
 /* ---- text: GEM bitmap fonts (.FNT) loaded from disk -------------------
  * Two fonts: normal (menus, buttons) and small (panel detail lines), set by
  * font = and font_small = in gomint.cnf.  GoMiNT reads the GDOS font file
- * itself, so no GDOS is needed; glyphs are drawn as pixel runs with
- * vr_recfl, like the icons.  If a font can't be loaded, the system font is
+ * itself, so no GDOS is needed; each glyph is one transparent blit
+ * (vrt_cpyfm) from the font strip.  If a font can't be loaded, the system font is
  * used through v_gtext.  Callers pass y as the top of a system-font line
  * (hchar high); the font's cap height is centred on it. */
 typedef struct {
@@ -992,7 +992,24 @@ typedef struct {
     short cap, base;                       /* rows of the H: cap top and baseline */
     unsigned short *offs;                  /* last-first+2 x offsets into the strip */
     unsigned char  *data;                  /* h rows of fw bytes, bit 7 = left */
+    MFDB fm;                               /* the strip, for vrt_cpyfm */
 } GFONT;
+
+/* the clip rectangle, kept here too: blits ignore the VDI's */
+static short clip_on, clip_xy[4];
+static void set_clip(short on, short *xy)
+{
+    vs_clip(vh, on, xy);
+    clip_on = on;
+    if (on) memcpy(clip_xy, xy, sizeof clip_xy);
+}
+
+#ifdef SHOTS
+static long vdi_calls;                     /* test builds: text drawing calls */
+#define VDI_COUNT() (vdi_calls++)
+#else
+#define VDI_COUNT() ((void)0)
+#endif
 
 static GFONT  font_normal, font_small;
 static GFONT *cur_font = &font_normal;
@@ -1044,9 +1061,26 @@ static int font_load(GFONT *f, const char *path)
         unsigned short v = rd16(buf + off + 2 * i, le);
         buf[off + 2 * i] = (unsigned char)(v >> 8); buf[off + 2 * i + 1] = (unsigned char)v;
     }
-    f->first = first; f->last = last; f->fw = fw; f->h = fh;
+    f->first = first; f->last = last; f->h = fh;
     f->offs = (unsigned short *)(buf + off);   /* even offset in practice */
-    f->data = buf + dat;
+    {   /* the strip, rows padded to whole words, word aligned, for blits */
+        short fw2 = (fw + 1) & ~1, r;
+        unsigned char *d = malloc((long)fw2 * fh);
+        if (!d) { free(buf); f->data = NULL; return 0; }
+        for (r = 0; r < fh; r++) {
+            memcpy(d + (long)r * fw2, buf + dat + (long)r * fw, fw);
+            if (fw2 > fw) d[(long)r * fw2 + fw] = 0;
+        }
+        f->data = d;
+        f->fw = fw2;
+        memset(&f->fm, 0, sizeof f->fm);
+        f->fm.fd_addr = d;
+        f->fm.fd_w = fw2 * 8;
+        f->fm.fd_h = fh;
+        f->fm.fd_wdwidth = fw2 / 2;
+        f->fm.fd_stand = 0;
+        f->fm.fd_nplanes = 1;
+    }
     if (off & 1) {                          /* odd: copy to an aligned table */
         unsigned short *t = malloc(2L * n);
         if (!t) { free(buf); f->data = NULL; return 0; }
@@ -1105,8 +1139,9 @@ static short text_top(short y)
 
 static short font_draw(short x, short y, const char *s, short n, short p)
 {
-    const GFONT *f = cur_font;
-    short i, r, b, run, w, x0, xy[4];
+    GFONT *f = cur_font;
+    short i, w, x0, cx0, cy0, cx1, cy1, cols[2], pxy[8];
+    MFDB scr;
 
     if (!f->data) {                          /* fallback: the system font */
         char t[128];
@@ -1117,23 +1152,26 @@ static short font_draw(short x, short y, const char *s, short n, short p)
         return x + (short)strlen(t) * wchar;
     }
     y = text_top(y);
-    vsf_color(vh, p);
+    memset(&scr, 0, sizeof scr);
+    cols[0] = p; cols[1] = 0;
+    /* blits are not clipped by the VDI: clip to the clip rectangle, or to
+     * the screen */
+    if (clip_on) { cx0 = clip_xy[0]; cy0 = clip_xy[1]; cx1 = clip_xy[2]; cy1 = clip_xy[3]; }
+    else { cx0 = 0; cy0 = 0; cx1 = scr_w - 1; cy1 = scr_h - 1; }
     for (i = 0; i < n && s[i]; i++) {
         int g = glyph_of(f, (unsigned char)s[i]);
+        short sx, sy = 0, dx = x, dy = y, ww, hh = f->h;
         x0 = f->offs[g]; w = f->offs[g + 1] - x0;
-        for (r = 0; r < f->h; r++) {
-            const unsigned char *row = f->data + (long)r * f->fw;
-            for (b = 0; b < w; b++) {
-                short bit = x0 + b;
-                if (!(row[bit >> 3] & (0x80 >> (bit & 7)))) continue;
-                for (run = 1; b + run < w; run++) {
-                    bit = x0 + b + run;
-                    if (!(row[bit >> 3] & (0x80 >> (bit & 7)))) break;
-                }
-                xy[0] = x + b; xy[1] = y + r; xy[2] = x + b + run - 1; xy[3] = y + r;
-                vr_recfl(vh, xy);
-                b += run;
-            }
+        sx = x0; ww = w;
+        if (dx < cx0) { sx += cx0 - dx; ww -= cx0 - dx; dx = cx0; }
+        if (dy < cy0) { sy += cy0 - dy; hh -= cy0 - dy; dy = cy0; }
+        if (dx + ww - 1 > cx1) ww = cx1 - dx + 1;
+        if (dy + hh - 1 > cy1) hh = cy1 - dy + 1;
+        if (ww > 0 && hh > 0) {
+            pxy[0] = sx; pxy[1] = sy; pxy[2] = sx + ww - 1; pxy[3] = sy + hh - 1;
+            pxy[4] = dx; pxy[5] = dy; pxy[6] = dx + ww - 1; pxy[7] = dy + hh - 1;
+            vrt_cpyfm(vh, MD_TRANS, pxy, &f->fm, &scr, cols);
+            VDI_COUNT();
         }
         x += w;
     }
@@ -2921,12 +2959,12 @@ static void redraw(const GRECT *area)
         if (clip_rect(area, &r) && clip_rect(&scr, &r)) {
             clip[0] = r.g_x; clip[1] = r.g_y;
             clip[2] = r.g_x + r.g_w - 1; clip[3] = r.g_y + r.g_h - 1;
-            vs_clip(vh, 1, clip);
+            set_clip(1, clip);
             draw_bar();
         }
         wind_get(win, WF_NEXTXYWH, &r.g_x, &r.g_y, &r.g_w, &r.g_h);
     }
-    vs_clip(vh, 0, clip);
+    set_clip(0, clip);
     graf_mouse(M_ON, NULL);
     wind_update(END_UPDATE);
 }
@@ -2961,13 +2999,13 @@ static void redraw_slot(short i)
         if (clip_rect(area, &r) && clip_rect(&scr, &r)) {
             clip[0] = r.g_x; clip[1] = r.g_y;
             clip[2] = r.g_x + r.g_w - 1; clip[3] = r.g_y + r.g_h - 1;
-            vs_clip(vh, 1, clip);
+            set_clip(1, clip);
             rect_pen(area->g_x, area->g_y, area->g_w, area->g_h, bar_pen(BC_FACE));
             draw_tray_slot(i);
         }
         wind_get(win, WF_NEXTXYWH, &r.g_x, &r.g_y, &r.g_w, &r.g_h);
     }
-    vs_clip(vh, 0, clip);
+    set_clip(0, clip);
     if (hide) graf_mouse(M_ON, NULL);
     wind_update(END_UPDATE);
 }
@@ -4766,12 +4804,12 @@ static void s_redraw_area(const GRECT *area, void (*draw)(void))
         if (clip_rect(area, &r) && clip_rect(&scr, &r)) {
             clip[0] = r.g_x; clip[1] = r.g_y;
             clip[2] = r.g_x + r.g_w - 1; clip[3] = r.g_y + r.g_h - 1;
-            vs_clip(vh, 1, clip);
+            set_clip(1, clip);
             draw();
         }
         wind_get(swin, WF_NEXTXYWH, &r.g_x, &r.g_y, &r.g_w, &r.g_h);
     }
-    vs_clip(vh, 0, clip);
+    set_clip(0, clip);
     graf_mouse(M_ON, NULL);
     wind_update(END_UPDATE);
 }
@@ -6454,6 +6492,97 @@ static void tm_set_sort(short c)
     }
 }
 
+/* what a row or the status line shows, as text: a tick redraws only the
+ * ones whose text changed */
+static char tm_shown[TM_ROWS][80], tm_shown_status[120];
+
+static void tm_row_key(short i, char *k, size_t n)
+{
+    const TMPROC *t;
+    char c[12], m[16], d[16], e[16];
+    if (tm_top + i >= ntmv) { *k = 0; return; }
+    t = &tmv[tm_top + i];
+    if (t->pct >= 0) snprintf(c, sizeof c, "%d%%", t->pct); else strcpy(c, "-");
+    tm_fmt_mem(m, sizeof m, t->kb);
+    if (t->has_io) { tm_fmt_rate(d, sizeof d, t->dps); tm_fmt_rate(e, sizeof e, t->nps); }
+    else { strcpy(d, "N/A"); strcpy(e, "N/A"); }
+    snprintf(k, n, "%c%c%.15s|%d|%s|%s|%s|%s", t->pid == tm_sel ? 'S' : '-',
+             t->app >= 0 ? 'A' : '-', t->name, t->pid, c, m, d, e);
+}
+
+static void tm_row_rect(short i, GRECT *g)
+{
+    g->g_x = tm_list_r.g_x + 2;
+    g->g_y = tm_list_r.g_y + 2 + i * S_ROW;
+    g->g_w = tm_list_r.g_w - 4 - S_SBW;
+    g->g_h = S_ROW;
+}
+
+static void tm_draw_row(short i)
+{
+    GRECT g;
+    const TMPROC *t;
+    char b[32];
+    int hi;
+    short fg, ty, x0;
+    tm_row_rect(i, &g);
+    tm_row_key(i, tm_shown[i], sizeof tm_shown[i]);
+    if (tm_top + i >= ntmv) { fill(g.g_x, g.g_y, g.g_w, g.g_h, C_WHITE); return; }
+    t = &tmv[tm_top + i];
+    hi = t->pid == tm_sel;
+    fg = hi ? C_WHITE : C_BLACK;
+    x0 = g.g_x;
+    ty = g.g_y + (S_ROW - hchar) / 2;
+    fill(g.g_x, g.g_y, g.g_w, g.g_h, hi ? C_BLUE : C_WHITE);
+    if (t->app >= 0) draw_icon(IC_APP, x0 + 4, g.g_y + 2, hi);
+    cur_font = &font_normal;
+    gtext_fit(x0 + TM_X_NAME, ty, t->name, TM_X_PID - 38 - TM_X_NAME, fg, 0);
+    snprintf(b, sizeof b, "%d", t->pid);
+    tm_rtext(x0 + TM_X_PID, ty, b, fg);
+    if (t->pct >= 0) snprintf(b, sizeof b, "%d%%", t->pct);
+    else strcpy(b, "-");
+    tm_rtext(x0 + TM_X_CPU, ty, b, fg);
+    tm_fmt_mem(b, sizeof b, t->kb);
+    tm_rtext(x0 + TM_X_MEM, ty, b, fg);
+    if (t->has_io) tm_fmt_rate(b, sizeof b, t->dps); else strcpy(b, "N/A");
+    tm_rtext(x0 + TM_X_DISK, ty, b, fg);
+    if (t->has_io) tm_fmt_rate(b, sizeof b, t->nps); else strcpy(b, "N/A");
+    tm_rtext(x0 + TM_X_NET, ty, b, fg);
+}
+
+static void tm_status_text(char *line, size_t n)
+{
+    char a[16];
+    short busy = st.load, k;
+    unsigned long fr = st.have_mem ? st.mem_free : st.largest;
+    if (!st.have_idle) {                     /* no idle time: add the processes up */
+        busy = -1;
+        for (k = 0; k < ntmv; k++)
+            if (tmv[k].pct >= 0) busy = (busy < 0 ? 0 : busy) + tmv[k].pct;
+        if (busy > 100) busy = 100;
+    }
+    fmt_kb(a, sizeof a, fr);
+    if (busy >= 0)
+        snprintf(line, n, "Processes: %d     CPU usage: %d%%     Free memory: %s", ntmv, busy, a);
+    else
+        snprintf(line, n, "Processes: %d     CPU usage: -     Free memory: %s", ntmv, a);
+}
+
+static void tm_draw_status(void)
+{
+    short lh = s_small_h() + 2, y0 = tm_status_r.g_y + 2 + lh / 2 - hchar / 2;
+    tm_status_text(tm_shown_status, sizeof tm_shown_status);
+    fill(tm_status_r.g_x, tm_status_r.g_y, tm_status_r.g_w, tm_status_r.g_h, C_LWHITE);
+    cur_font = &font_small;
+    /* font_draw centres capitals on an hchar line */
+    s_text(tm_status_r.g_x + 2, y0, tm_shown_status, C_BLACK, 0);
+    if (!have_procio())
+        s_text(tm_status_r.g_x + 2, y0 + lh,
+               "Disk and Network: N/A, they need GoMiNT's kernel patch (see README).",
+               C_BLACK, 0);
+    cur_font = &font_normal;
+}
+
 static void tm_draw_list(void)
 {
     GRECT r = tm_list_r;
@@ -6478,48 +6607,10 @@ static void tm_draw_list(void)
 
     frame(r.g_x, r.g_y, r.g_w, r.g_h, C_BLACK);
     fill(r.g_x + 1, r.g_y + 1, r.g_w - 2, r.g_h - 2, C_WHITE);
-    for (i = 0; i < TM_ROWS && tm_top + i < ntmv; i++) {
-        const TMPROC *t = &tmv[tm_top + i];
-        int hi = t->pid == tm_sel;
-        short fg = hi ? C_WHITE : C_BLACK, ty;
-        y = r.g_y + 2 + i * S_ROW;
-        ty = y + (S_ROW - hchar) / 2;
-        if (hi) fill(x0, y, w, S_ROW, C_BLUE);
-        if (t->app >= 0) draw_icon(IC_APP, x0 + 4, y + 2, hi);
-        cur_font = &font_normal;
-        gtext_fit(x0 + TM_X_NAME, ty, t->name, TM_X_PID - 38 - TM_X_NAME, fg, 0);
-        snprintf(b, sizeof b, "%d", t->pid);
-        tm_rtext(x0 + TM_X_PID, ty, b, fg);
-        if (t->pct >= 0) snprintf(b, sizeof b, "%d%%", t->pct);
-        else strcpy(b, "-");
-        tm_rtext(x0 + TM_X_CPU, ty, b, fg);
-        tm_fmt_mem(b, sizeof b, t->kb);
-        tm_rtext(x0 + TM_X_MEM, ty, b, fg);
-        if (t->has_io) tm_fmt_rate(b, sizeof b, t->dps); else strcpy(b, "N/A");
-        tm_rtext(x0 + TM_X_DISK, ty, b, fg);
-        if (t->has_io) tm_fmt_rate(b, sizeof b, t->nps); else strcpy(b, "N/A");
-        tm_rtext(x0 + TM_X_NET, ty, b, fg);
-    }
+    for (i = 0; i < TM_ROWS; i++) tm_draw_row(i);
     sb_draw(&tm_list_r, TM_ROWS, ntmv, tm_top);
-
-    fill(tm_status_r.g_x, tm_status_r.g_y, tm_status_r.g_w, tm_status_r.g_h, C_LWHITE);
-    cur_font = &font_small;
-    {
-        char a[16], line[120];
-        fmt_kb(a, sizeof a, fr);
-        if (busy >= 0)
-            snprintf(line, sizeof line, "Processes: %d     CPU usage: %d%%     Free memory: %s", ntmv, busy, a);
-        else
-            snprintf(line, sizeof line, "Processes: %d     CPU usage: -     Free memory: %s", ntmv, a);
-        /* font_draw centres capitals on an hchar line */
-        short lh = s_small_h() + 2, y0 = tm_status_r.g_y + 2 + lh / 2 - hchar / 2;
-        s_text(tm_status_r.g_x + 2, y0, line, C_BLACK, 0);
-        if (!have_procio())
-            s_text(tm_status_r.g_x + 2, y0 + lh,
-                   "Disk and Network: N/A, they need GoMiNT's kernel patch (see README).",
-                   C_BLACK, 0);
-    }
-    cur_font = &font_normal;
+    (void)x0; (void)w; (void)y; (void)b; (void)busy; (void)fr;
+    tm_draw_status();
 }
 
 static void tm_draw_button(short b, int down)
@@ -6556,12 +6647,12 @@ static void tm_redraw_area(const GRECT *area, void (*draw)(void))
         if (clip_rect(area, &r) && clip_rect(&scr, &r)) {
             clip[0] = r.g_x; clip[1] = r.g_y;
             clip[2] = r.g_x + r.g_w - 1; clip[3] = r.g_y + r.g_h - 1;
-            vs_clip(vh, 1, clip);
+            set_clip(1, clip);
             draw();
         }
         wind_get(tmwin, WF_NEXTXYWH, &r.g_x, &r.g_y, &r.g_w, &r.g_h);
     }
-    vs_clip(vh, 0, clip);
+    set_clip(0, clip);
     graf_mouse(M_ON, NULL);
     wind_update(END_UPDATE);
 }
@@ -6639,11 +6730,45 @@ static void tm_moved(const short *msg)
     tm_layout();
 }
 
-/* once a second while it is open */
+/* once a second while it is open: only the rows and the status line whose
+ * text changed are drawn again; a process starting or ending, or the
+ * selection going, redraws it all */
+static short tm_row_now;
+static void tm_draw_row_now(void) { tm_draw_row(tm_row_now); }
+
 static void tm_tick(void)
 {
+    short n = ntmv, sel = tm_sel, top = tm_top, i;
+    char k[80], line[120];
+#ifdef SHOTS
+    long c0 = vdi_calls;
+#endif
     tm_sample();
-    tm_refresh();
+    if (ntmv != n || tm_sel != sel || tm_top != top) tm_refresh();
+    else {
+        GRECT g;
+        for (i = 0; i < TM_ROWS; i++) {
+            tm_row_key(i, k, sizeof k);
+            if (strcmp(k, tm_shown[i])) {
+                tm_row_now = i;
+                tm_row_rect(i, &g);
+                tm_redraw_area(&g, tm_draw_row_now);
+            }
+        }
+        tm_status_text(line, sizeof line);
+        if (strcmp(line, tm_shown_status)) tm_redraw_area(&tm_status_r, tm_draw_status);
+    }
+#ifdef SHOTS
+    {
+        static short logged;
+        FILE *lf;
+        if (logged < 8 && (lf = fopen("c:\\gomint\\launch.log", "a")) != NULL) {
+            fprintf(lf, "tm tick: %ld text blits\n", vdi_calls - c0);
+            fclose(lf);
+            logged++;
+        }
+    }
+#endif
 }
 
 static int tm_press(short b)
@@ -6993,12 +7118,12 @@ static void ab_redraw_area(const GRECT *area)
         if (clip_rect(area, &r) && clip_rect(&scr, &r)) {
             clip[0] = r.g_x; clip[1] = r.g_y;
             clip[2] = r.g_x + r.g_w - 1; clip[3] = r.g_y + r.g_h - 1;
-            vs_clip(vh, 1, clip);
+            set_clip(1, clip);
             ab_draw_all();
         }
         wind_get(abwin, WF_NEXTXYWH, &r.g_x, &r.g_y, &r.g_w, &r.g_h);
     }
-    vs_clip(vh, 0, clip);
+    set_clip(0, clip);
     graf_mouse(M_ON, NULL);
     wind_update(END_UPDATE);
 }
