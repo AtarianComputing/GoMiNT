@@ -66,7 +66,7 @@ sys_f_read (short fd, long count, void *buf)
 {''', '''/* file traffic on real drives, reported in /kern/stat */
 ulong file_stat_rreq, file_stat_wreq, file_stat_rbytes, file_stat_wbytes;
 
-# define FILE_STAT_DRIVE(f)	((f)->fc.dev < NUM_DRIVES && (f)->fc.dev != UNIDRV)
+# define FILE_STAT_DRIVE(f)	((f)->dev != &sockdev && (f)->fc.dev < NUM_DRIVES && (f)->fc.dev != UNIDRV)
 
 long _cdecl
 sys_f_read (short fd, long count, void *buf)
