@@ -21,6 +21,7 @@ font_small = JINN08.FNT   # panel details (Jinnee 8)
 banner      = GoMiNT      # vertical banner in the Start menu
 ontop       = 1           # keep the bar above all windows (XaAES WF_TOPMOST)
 autohide    = 0           # 1 = shrink to a line at the screen edge until the mouse touches it
+#noshow     = THING; XAAESNAP   # programs without a task button (right-click > Do not show)
 documents   = 15          # how many recent documents to remember (1-30)
 
 # Settings window tabs for system files (CNF\*.CAT): GoMiNT reads and
@@ -76,6 +77,7 @@ item = Hide Others  | #hideothers
 item = Show All     | #showall
 item = Quit GoMiNT  | #quit
 item = -
+item = About GoMiNT...    | #about
 item = GoMiNT Settings... | #settings
 item = Shut Down... | #shutdown
 
@@ -89,4 +91,3 @@ item = All Programs | C:\APPS\
 [Settings]
 item = Control Panel | C:\COPS\COPS.APP
 item = XaAES config  | C:\QED\QED.APP | C:\MINT\XAAES\XAAES.CNF
-item = About GoMiNT  | #about

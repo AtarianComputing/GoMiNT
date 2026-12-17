@@ -10,7 +10,8 @@
 #   KEY = type | default | label | help
 # types: bool ON OFF | num MIN MAX | choice v=Label;v=Label | text | path |
 #        drives | self KEYWORD [TAB] (a "KEYWORD path" line that starts GoMiNT
-#        itself, in this file or that tab's, such as xaaes.cnf's run line)
+#        itself, in this file or that tab's, such as xaaes.cnf's run line) |
+#        list (names separated by ;, taken out one at a time)
 # Lines of the file that no option here covers are listed under
 # "Other lines", where they can be switched on and off, edited and added.
 

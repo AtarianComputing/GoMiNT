@@ -31,6 +31,7 @@
 #include <string.h>
 #include <ctype.h>
 #include <time.h>
+#include <signal.h>
 #include <unistd.h>
 #include <dirent.h>
 #include <sys/stat.h>
@@ -114,10 +115,11 @@ enum { K_SEP, K_RUN, K_FILE, K_FOLDER, K_DRIVES, K_RECENT, K_GROUP,
        K_ACTION, K_INFO,
        K_DOCS, K_DOC,                   /* documents submenu, one document */
        K_STAT, K_METER, K_GRAPH };      /* live panels: text, bar, history */
-enum { IC_NONE, IC_FOLDER, IC_APP, IC_DOC, IC_DRIVE, IC_RECENT, IC_SHUT, IC_GEAR };
+enum { IC_NONE, IC_FOLDER, IC_APP, IC_DOC, IC_DRIVE, IC_RECENT, IC_SHUT, IC_GEAR,
+       IC_INFO, IC_CHECK };
 enum { A_NONE, A_HIDEOTHERS, A_SHOWALL, A_ABOUT, A_QUIT, A_SHUTDOWN,
        A_TFRONT, A_THIDE, A_THIDEOTHERS, A_TQUIT, A_CLEARDOCS,
-       A_SETTINGS };
+       A_SETTINGS, A_AUTOHIDE, A_TKILL, A_TNOSHOW };
 
 typedef struct {
     char  label[LABEL_LEN];
@@ -187,6 +189,8 @@ static const char *const builtin_appicons[][2] = {  /* used when nothing else ma
     { "TOSWIN2.APP", "terminal" }, { "QED.APP", "editor" },
 };
 static char  opt_banner[24] = "GoMiNT";
+static char  opt_noshow[256];             /* programs without a task button: A;B */
+#define GOMINT_VERSION "0.9"
 static char  opt_manage[80];              /* config pages GoMiNT may edit */
 
 static short start_down, shutdown_mode = -1;
@@ -374,7 +378,7 @@ static void add_cfg_item(MLIST *m, char *val)
         { "#hideothers", K_ACTION, A_HIDEOTHERS, IC_NONE   },
         { "#showall",    K_ACTION, A_SHOWALL,    IC_NONE   },
         { "#settings",   K_ACTION, A_SETTINGS,   IC_GEAR   },
-        { "#about",      K_ACTION, A_ABOUT,      IC_NONE   },
+        { "#about",      K_ACTION, A_ABOUT,      IC_INFO   },
         { "#quit",       K_ACTION, A_QUIT,       IC_NONE   },
         { "#shutdown",   K_ACTION, A_SHUTDOWN,   IC_SHUT   },
         { NULL, 0, 0, 0 }
@@ -443,7 +447,7 @@ static void default_start_menu(void)
     ml_sep(&start_list);
     ml_action(&start_list, "Hide Others", A_HIDEOTHERS, IC_NONE);
     ml_action(&start_list, "Show All", A_SHOWALL, IC_NONE);
-    ml_action(&start_list, "About GoMiNT...", A_ABOUT, IC_NONE);
+    ml_action(&start_list, "About GoMiNT...", A_ABOUT, IC_INFO);
     ml_action(&start_list, "Quit GoMiNT", A_QUIT, IC_NONE);
     ml_sep(&start_list);
     ml_action(&start_list, "GoMiNT Settings...", A_SETTINGS, IC_GEAR);
@@ -507,6 +511,11 @@ static void load_config(void)
                 char *c;
                 snprintf(opt_manage, sizeof opt_manage, "%s", val);
                 for (c = opt_manage; *c; c++) if (*c == ',') *c = ';';
+            }
+            else if (!strcasecmp(key, "noshow")) {   /* "THING; XAAESNAP" */
+                char *c;
+                snprintf(opt_noshow, sizeof opt_noshow, "%s", val);
+                for (c = opt_noshow; *c; c++) if (*c == ',') *c = ';';
             }
             else if (!strcasecmp(key, "documents")) {
                 opt_ndocs = (short)atoi(val);
@@ -843,6 +852,7 @@ static short task_icon(short id, short type, const char *aes_name)
 }
 
 static int scanned_once;
+static int cp_inlist(const char *list, const char *word);
 
 static int scan_tasks(void)
 {
@@ -862,6 +872,8 @@ static int scan_tasks(void)
         if (!nt[n].name[0]) continue;
         if (!strcasecmp(nt[n].name, "XASYS") || !strcasecmp(nt[n].name, "XAAES"))
             continue;                       /* the AES itself */
+        if (*opt_noshow && cp_inlist(opt_noshow, nt[n].name))
+            continue;                       /* "Do not show" */
         nt[n].id = id;
         nt[n].type = type;
         {   /* the icon: kept from the last scan, worked out for new tasks */
@@ -1174,6 +1186,76 @@ static const char *const gear_bits[13] = {   /* 12 wide, centred like the power 
     ".....33.....",
 };
 
+/* the GoMac menu folder (Mac OS 8 small folder), its blues turned into
+ * the MiNT greens: #CCCCFF -> #CCFFCC, #9999FF -> #99FF99,
+ * #6666CC -> #66CC66, the inside #003300.  15x16, fills the item row */
+static const char *const folder_bits[16] = {
+    "..##...........",
+    "#Omm##..##.....",
+    "#qOOmm##mq##...",
+    "#qqqOOmmmmqm#..",
+    "#qqqqqOOmmmm#..",
+    "#qqqqqqqOOmm#..",
+    "#qqqqqqqqq#m#..",
+    "#qqqqqqqqm#M#..",
+    "#qqqqqqqqm#M#..",
+    "#qqqqqqqqm#M#..",
+    "#Mmqqqqqqm#M#..",
+    ".##Mmqqqqm#M#..",
+    "...##Mmqqm#M#3.",
+    ".....##Mmm#M#33",
+    ".......##M#M#33",
+    ".........###33.",
+};
+
+/* About GoMiNT: an i in a ring, in the greys of the power symbol */
+static const char *const info_bits[13] = {
+    "............",
+    "...963369...",
+    ".93......39.",
+    ".3...33...3.",
+    "96...33...69",
+    "3..........3",
+    "3...333....3",
+    "3....33....3",
+    "96...33...69",
+    ".3..3333..3.",
+    ".93......39.",
+    "...963369...",
+    "............",
+};
+
+/* a check mark for menu items that are on */
+static const char *const check_bits[13] = {
+    "............",
+    "............",
+    "..........3.",
+    ".........33.",
+    "........33..",
+    ".3.....33...",
+    ".33...33....",
+    "..33.33.....",
+    "...333......",
+    "....3.......",
+    "............",
+    "............",
+    "............",
+};
+
+/* pixel art in the art_pal letters, '.' clear */
+static void draw_artbits(const char *const *bits, short h, short x, short y)
+{
+    short r, c, run;
+    for (r = 0; r < h; r++)
+        for (c = 0; bits[r][c]; c++) {
+            char ch = bits[r][c];
+            if (ch == '.') continue;
+            for (run = 1; bits[r][c + run] == ch; run++) ;
+            rect_pen(x + c, y + r, run, 1, art_pen(ch));
+            c += run - 1;
+        }
+}
+
 /* a grey symbol, from one row above the icon box; highlighted: white,
  * without the faintest grey (as on mono screens) */
 static void draw_grey(const char *const *bits, short w, short x, short y, int hilite)
@@ -1194,6 +1276,10 @@ static void draw_icon(short icon, short x, short y, int hilite)
 
     switch (icon) {
     case IC_FOLDER:
+        if (planes >= 4) {                   /* colour: the GoMac folder */
+            draw_artbits(folder_bits, 16, x - 1, y - 2);
+            break;
+        }
         fill(x, y + 3, 13, 9, C_LBLUE);
         fill(x + 1, y + 1, 5, 2, C_LBLUE);
         frame(x, y + 3, 13, 9, ink);
@@ -1234,6 +1320,12 @@ static void draw_icon(short icon, short x, short y, int hilite)
         break;
     case IC_GEAR:                                /* settings gear */
         draw_grey(gear_bits, 12, x, y, hilite);
+        break;
+    case IC_INFO:                                /* About GoMiNT */
+        draw_grey(info_bits, 12, x, y, hilite);
+        break;
+    case IC_CHECK:                               /* an option that is on */
+        draw_grey(check_bits, 12, x, y, hilite);
         break;
     case 100:                                    /* Start logo: 4 tiles */
         fill(x, y, 6, 6, C_RED);       fill(x + 7, y, 6, 6, C_GREEN);
@@ -1573,7 +1665,15 @@ static void well(short x, short y, short w, short h)
 static void draw_panel_row(const MITEM *it, const GRECT *r)
 {
     fill(r->g_x, r->g_y, r->g_w, r->g_h, C_LWHITE);
-    if (it->kind == K_METER) {
+    if (it->kind == K_METER && !it->label[0]) {   /* bar only: lines up with the graph */
+        short x = r->g_x + 4 + ICON_W, y = r->g_y + (r->g_h - 10) / 2;
+        short bw2 = r->g_w - 8 - ICON_W;
+        if (bw2 > HIST_N * 2 + 2) bw2 = HIST_N * 2 + 2;
+        well(x, y, bw2, 10);
+        if (it->action >= 0)
+            fill(x + 1, y + 1, (short)((long)(bw2 - 2) * it->action / 100), 8,
+                 it->action >= 90 ? C_RED : C_BLUE);
+    } else if (it->kind == K_METER) {
         short bw2 = METER_W, x = r->g_x + r->g_w - 8 - bw2, y = r->g_y + (r->g_h - 10) / 2;
         cur_font = &font_small;              /* panel details: the small font */
         gtext_fit(r->g_x + 4 + ICON_W, r->g_y + (r->g_h - hchar) / 2, it->label,
@@ -2975,6 +3075,71 @@ static void quit_app(short id)
     appl_write(id, 16, msg);
 }
 
+static short task_index(short id)
+{
+    short i;
+    for (i = 0; i < ntasks; i++) if (tasks[i].id == id) return i;
+    return -1;
+}
+
+/* Kill: SIGKILL to the program's process, for one that hangs.  The AES
+ * gives the MiNT pid of an AES id (appl_find 0xFFFE; XaAES uses the pid
+ * as the AES id anyway) */
+static void kill_app(short id)
+{
+    short i = task_index(id);
+    long pid = appl_find((const char *)(0xFFFE0000UL | (unsigned short)id));
+    char a[120];
+    if (pid <= 1 || pid == Pgetpid() || Pkill((short)pid, SIGKILL) < 0) {
+        snprintf(a, sizeof a, "[3][GoMiNT could not stop|%s.][ OK ]", i >= 0 ? tasks[i].name : "it");
+        form_alert(1, a);
+    }
+}
+
+static int cfg_write_keys(const char *const *keys, const char *const *vals, short n, int keep_bak);
+static short swin;
+
+/* Do not show: no task button for this program from now on (noshow =) */
+static void no_show(short id)
+{
+    const char *key = "noshow", *val = opt_noshow;
+    short i = task_index(id);
+    char a[160];
+    if (i < 0) return;
+    if (strlen(opt_noshow) + strlen(tasks[i].name) + 2 > sizeof opt_noshow) {
+        form_alert(1, "[1][The list of hidden|programs is full.][ OK ]");
+        return;
+    }
+    if (*opt_noshow) strcat(opt_noshow, ";");
+    strcat(opt_noshow, tasks[i].name);
+    if (!cfg_write_keys(&key, &val, 1, 0))
+        form_alert(1, "[3][GoMiNT could not save|this in gomint.cnf.][ OK ]");
+    snprintf(a, sizeof a, "[1][%s now has no task|button. To bring it back:|GoMiNT Settings, GoMiNT|"
+             "tab, Hidden programs.][ OK ]", tasks[i].name);
+    form_alert(1, a);
+}
+
+static void reserve_desk(int on);
+static void bar_place(int hide);
+
+/* Hide automatically, from the bar's menu: now and in gomint.cnf */
+static void toggle_autohide(void)
+{
+    const char *key = "autohide", *val;
+    opt_autohide = !opt_autohide;
+    val = opt_autohide ? "1" : "0";
+    if (!cfg_write_keys(&key, &val, 1, 0))
+        form_alert(1, "[3][GoMiNT could not save|this in gomint.cnf.][ OK ]");
+    if (opt_autohide) {
+        reserve_desk(0);                     /* windows may use the whole screen */
+        hide_ticks = 4;                      /* gone 0.5 s after the mouse leaves */
+    } else {
+        if (bar_hidden) bar_place(0);
+        hide_ticks = 0;
+        reserve_desk(1);
+    }
+}
+
 /* ---- Shut Down / Restart -------------------------------------------------
  * 1. shel_write(SWM_SHUTDOWN) makes the AES send AP_TERM to every other
  *    application, so each one can save its work (and ask the user).
@@ -3138,7 +3303,7 @@ static const struct { const char *label, *kw; short icon; } s_builtins[] = {
     { "Hide Others",        "#hideothers", IC_NONE   },
     { "Show All",           "#showall",    IC_NONE   },
     { "GoMiNT Settings...", "#settings",   IC_GEAR   },
-    { "About GoMiNT...",    "#about",      IC_NONE   },
+    { "About GoMiNT...",    "#about",      IC_INFO   },
     { "Quit GoMiNT",        "#quit",       IC_NONE   },
     { "Shut Down...",       "#shutdown",   IC_SHUT   },
 };
@@ -3200,7 +3365,7 @@ static void ml_take(MLIST *m, short pos, MITEM *out)
 #define CP_MAXROWS 400
 #define CP_BOX     11                    /* checkbox */
 
-enum { CT_BOOL, CT_NUM, CT_CHOICE, CT_TEXT, CT_PATH, CT_DRIVES, CT_SELF };
+enum { CT_BOOL, CT_NUM, CT_CHOICE, CT_TEXT, CT_PATH, CT_DRIVES, CT_SELF, CT_LIST };
 enum { CR_HEAD, CR_OPT, CR_LINE };
 
 typedef struct {
@@ -3578,7 +3743,8 @@ static void cp_add_opt(CPAGE *p, char *key, char *spec)
         strcpy(op->on, "run");
         sscanf(w + 4, "%7s %15s", op->on, tab);
         if (*tab) op->choices = xstrdup(tab);   /* "self run XaAES": that tab's file */
-    } else if (!strncmp(w, "path", 4)) op->type = CT_PATH;
+    } else if (!strncmp(w, "list", 4)) op->type = CT_LIST;   /* A;B, emptied one by one */
+    else if (!strncmp(w, "path", 4)) op->type = CT_PATH;
     else if (!strncmp(w, "drives", 6)) op->type = CT_DRIVES;
     else op->type = CT_TEXT;
     op->key = xstrdup(key);
@@ -3761,15 +3927,17 @@ static void cp_manage_toggle(CPAGE *p)
 /* write manage = into gomint.cnf (when there is no GoMiNT tab): the old
  * line keeps its place and its # comment, else before the first [section].
  * keep_bak: the Start menu was just saved, so gomint.bak is the original */
-static int s_save_opts(int keep_bak)
+/* set keys in gomint.cnf: each one's line keeps its place and comment,
+ * a new one goes before the first [section]; the old file becomes
+ * gomint.bak (keep_bak: gomint.bak already holds the original) */
+static int cfg_write_keys(const char *const *keys, const char *const *vals, short n, int keep_bak)
 {
-    struct { const char *key; const char *val; int on, done; } k[2];
+    struct { const char *key; const char *val; int done; } k[4];
     char tmp[260], bak[260], line[512], *b;
     FILE *in, *out;
-    short n = 0, i;
-    if (s_manage_dirty) { k[n].key = "manage"; k[n].val = opt_manage; k[n].on = 1; n++; }
-    if (!n) return 1;
-    for (i = 0; i < n; i++) k[i].done = 0;
+    short i;
+    if (n > 4) n = 4;
+    for (i = 0; i < n; i++) { k[i].key = keys[i]; k[i].val = vals[i]; k[i].done = 0; }
     if (!*cfg_path) return 0;
     snprintf(tmp, sizeof tmp, "%s", cfg_path);
     b = (char *)base_name(tmp); strcpy(b, "gomint.tmp");
@@ -3811,6 +3979,14 @@ static int s_save_opts(int keep_bak)
     if (keep_bak) remove(cfg_path);
     else { remove(bak); rename(cfg_path, bak); }
     if (rename(tmp, cfg_path) != 0) { if (!keep_bak) rename(bak, cfg_path); return 0; }
+    return 1;
+}
+
+static int s_save_opts(int keep_bak)
+{
+    const char *key = "manage", *val = opt_manage;
+    if (!s_manage_dirty) return 1;
+    if (!cfg_write_keys(&key, &val, 1, keep_bak)) return 0;
     s_manage_dirty = 0;
     return 1;
 }
@@ -3917,6 +4093,16 @@ static void cp_shown(const CPAGE *p, short o, char *b, size_t n, int *set)
     char v[200];
     if (op->type == CT_SELF) { *set = cp_self_on(p, o); snprintf(b, n, "%s", *set ? "Yes" : "No"); return; }
     *set = cp_get(p, o, v, sizeof v);
+    if (op->type == CT_LIST) {               /* "A;B" -> "A, B" */
+        char *c, *d = b;
+        if (!*set || !*trim(v)) { *set = 0; snprintf(b, n, "None"); return; }
+        for (c = v; *c && d < b + n - 3; c++) {
+            if (*c == ';') { *d++ = ','; *d++ = ' '; while (c[1] == ' ') c++; }
+            else *d++ = *c;
+        }
+        *d = 0;
+        return;
+    }
     if (!*set) snprintf(v, sizeof v, "%s", op->def);
     if (op->type == CT_BOOL) { snprintf(b, n, "%s", cp_truthy(v) ? "Yes" : "No"); return; }
     if (op->type == CT_CHOICE && op->choices) {
@@ -3993,12 +4179,57 @@ static int s_ask(const char *title, const char *prompt, char *buf, short maxlen)
 
 static void cp_toggle_opt(CPAGE *p, short o);
 
+/* a list option: pick a name to take it out, or all of them */
+static void cp_list_change(CPAGE *p, short o, short mx, short my)
+{
+    char v[256], t[256], keep[256], *c, *e;
+    MLIST *m;
+    MITEM pick, *it;
+    if (!cp_get(p, o, v, sizeof v) || !*trim(v)) {
+        form_alert(1, "[1][No programs are hidden.|Right-click a task button|"
+                      "and choose Do not show.][ OK ]");
+        return;
+    }
+    if ((m = calloc(1, sizeof(MLIST))) == NULL) return;
+    snprintf(t, sizeof t, "%s", v);
+    for (c = t; c && *c; c = e) {
+        char lab[LABEL_LEN];
+        if ((e = strchr(c, ';')) != NULL) *e++ = 0;
+        c = trim(c);
+        if (!*c) continue;
+        snprintf(lab, sizeof lab, "Show %.20s again", c);
+        if ((it = ml_add(m, lab, K_ACTION, IC_NONE)) != NULL) it->path = xstrdup(c);
+    }
+    ml_sep(m);
+    if ((it = ml_add(m, "Show them all again", K_ACTION, IC_NONE)) != NULL) it->path = xstrdup("*");
+    memset(&pick, 0, sizeof pick);
+    if (run_menu(m, mx, my, 0, &pick) && pick.path) {
+        keep[0] = 0;
+        if (strcmp(pick.path, "*")) {
+            snprintf(t, sizeof t, "%s", v);
+            for (c = t; c && *c; c = e) {
+                if ((e = strchr(c, ';')) != NULL) *e++ = 0;
+                c = trim(c);
+                if (!*c || !strcasecmp(c, pick.path)) continue;
+                if (*keep) strcat(keep, ";");
+                strcat(keep, c);
+            }
+        }
+        if (*keep) cp_set(p, o, keep);
+        else cp_unset(p, o);
+    }
+    free(pick.path); free(pick.args);
+    ml_free(m);
+    free(m);
+}
+
 /* change an option's value: flip, pick from a menu, or type it */
 static void cp_change(CPAGE *p, short o, short mx, short my)
 {
     COPT *op = &p->opt[o];
     char v[200], title[64], a[120];
     if (op->type == CT_BOOL || op->type == CT_SELF) { cp_toggle_opt(p, o); return; }
+    if (op->type == CT_LIST) { cp_list_change(p, o, mx, my); return; }
     if (!cp_get(p, o, v, sizeof v)) snprintf(v, sizeof v, "%s", op->def);
     if (op->type == CT_CHOICE && op->choices) {
         MLIST *m = calloc(1, sizeof(MLIST));
@@ -4071,6 +4302,10 @@ static void cp_toggle_opt(CPAGE *p, short o)
     COPT *op = &p->opt[o];
     short a, c;
     if (op->type == CT_SELF) { cp_self_toggle(p, o); return; }
+    if (op->type == CT_LIST) {               /* the box: same as Change */
+        cp_list_change(p, o, s_btn[SB_DOC].g_x, s_btn[SB_DOC].g_y + s_btn[SB_DOC].g_h);
+        return;
+    }
     if (op->type == CT_BOOL) {
         int now = !cp_is_on(p, o);
         if (*op->def && cp_truthy(op->def) == now) cp_unset(p, o);   /* the default */
@@ -5599,6 +5834,8 @@ static void open_doc(const MITEM *it)
     }
 }
 
+static void about_panel(void);
+
 /* returns non-zero to quit GoMiNT */
 static int do_item(MITEM *it, short task)
 {
@@ -5611,11 +5848,10 @@ static int do_item(MITEM *it, short task)
         switch (it->action) {
         case A_HIDEOTHERS:  hide_others(active_id); break;
         case A_SHOWALL:     show_all(); break;
-        case A_ABOUT:
-            form_alert(1, "[1][GoMiNT - a taskbar for FreeMiNT|"
-                          "in the spirit of Action GoMac.| |"
-                          "Left click: switch or hide|Right click: app menu][ OK ]");
-            break;
+        case A_ABOUT:       about_panel(); break;
+        case A_AUTOHIDE:    toggle_autohide(); break;
+        case A_TKILL:       kill_app(task); break;
+        case A_TNOSHOW:     no_show(task); break;
         case A_QUIT:        return 1;
         case A_SHUTDOWN:    shut_down(); break;
         case A_TFRONT:      bring_front(task); break;
@@ -5652,6 +5888,64 @@ static int start_menu(void)
     return quit;
 }
 
+/* right click on the Start button or empty bar */
+static int bar_menu(short x)
+{
+    MLIST m;
+    MITEM pick;
+    int quit = 0;
+
+    memset(&m, 0, sizeof m);
+    ml_action(&m, "Hide automatically", A_AUTOHIDE, opt_autohide ? IC_CHECK : IC_NONE);
+    if (swin >= 0 && m.n) m.it[m.n - 1].disabled = 1;   /* the settings own gomint.cnf */
+    ml_sep(&m);
+    ml_action(&m, "GoMiNT Settings...", A_SETTINGS, IC_GEAR);
+    ml_action(&m, "About GoMiNT...", A_ABOUT, IC_INFO);
+    ml_sep(&m);
+    ml_action(&m, "Quit GoMiNT", A_QUIT, IC_NONE);
+
+    memset(&pick, 0, sizeof pick);
+    if (run_menu(&m, x, menu_y(scr_h), 0, &pick)) {
+        quit = do_item(&pick, -1);
+        free(pick.path); free(pick.args);
+    }
+    ml_free(&m);
+    redraw_all();
+    return quit;
+}
+
+/* About GoMiNT: what it is and how to use it, as a panel by the Start button */
+static void about_panel(void)
+{
+    MLIST m;
+    MITEM pick;
+
+    memset(&m, 0, sizeof m);
+    ml_row(&m, K_STAT, 0, "GoMiNT %s", GOMINT_VERSION);
+    if (m.n) m.it[0].icon = IC_INFO;
+    ml_row(&m, K_STAT, 0, "%s", "A taskbar for FreeMiNT and XaAES,");
+    ml_row(&m, K_STAT, 0, "%s", "in the spirit of ACTION GoMac.");
+    ml_sep(&m);
+    ml_row(&m, K_STAT, 0, "%.10s button: the Start menu.", opt_label);
+    ml_row(&m, K_STAT, 0, "%s", "Task button: bring the program");
+    ml_row(&m, K_STAT, 0, "%s", "  to the front; again: hide it.");
+    ml_row(&m, K_STAT, 0, "%s", "Right-click a task button:");
+    ml_row(&m, K_STAT, 0, "%s", "  hide, quit, kill, do not show.");
+    ml_row(&m, K_STAT, 0, "%.10s or empty bar, right-click:", opt_label);
+    ml_row(&m, K_STAT, 0, "%s", "  auto-hide, settings, quit.");
+    ml_row(&m, K_STAT, 0, "%s", "Tray: drive, CPU, memory and");
+    ml_row(&m, K_STAT, 0, "%s", "  network; click for details.");
+    ml_row(&m, K_STAT, 0, "%s", "Clock: click for the date.");
+    ml_sep(&m);
+    ml_row(&m, K_STAT, 0, "%s", "Change it all in GoMiNT Settings.");
+
+    memset(&pick, 0, sizeof pick);
+    if (run_menu(&m, r_start.g_x, menu_y(scr_h), 0, &pick)) {
+        free(pick.path); free(pick.args);
+    }
+    ml_free(&m);
+}
+
 static void task_menu(short i)
 {
     MLIST m;
@@ -5664,12 +5958,21 @@ static void task_menu(short i)
     ml_action(&m, "Hide Others", A_THIDEOTHERS, IC_NONE);
     ml_sep(&m);
     ml_action(&m, "Quit", A_TQUIT, IC_NONE);
+    ml_action(&m, "Kill", A_TKILL, IC_NONE);
+    ml_sep(&m);
+    ml_action(&m, "Do not show", A_TNOSHOW, IC_NONE);
+    if (swin >= 0 && m.n) m.it[m.n - 1].disabled = 1;   /* the settings own gomint.cnf */
 
     memset(&pick, 0, sizeof pick);
     if (run_menu(&m, r_task[i].g_x, menu_y(scr_h), 0, &pick)) {
         if (pick.action == A_TQUIT) {
             char alert[120];
             snprintf(alert, sizeof alert, "[2][Ask %s to quit?][Quit|Cancel]", tasks[i].name);
+            if (form_alert(2, alert) == 1) do_item(&pick, id);
+        } else if (pick.action == A_TKILL) {
+            char alert[160];
+            snprintf(alert, sizeof alert, "[3][Kill %s now?|It cannot save its work.|"
+                     "Use this for a program|that does not respond.][Kill|Cancel]", tasks[i].name);
             if (form_alert(2, alert) == 1) do_item(&pick, id);
         } else
             do_item(&pick, id);
@@ -5699,9 +6002,10 @@ static void cpu_panel(MLIST *m)
 {
     unsigned long u = st.uptime;
     ml_row(m, K_STAT, 0, "Processor: 68%s", cpu_txt);
-    if (st.load >= 0) ml_row(m, K_METER, st.load, "Load: %d%%", st.load);
-    else ml_row(m, K_METER, -1, "Load: unknown");
-    ml_row(m, K_GRAPH, 0, "");
+    if (st.load >= 0) ml_row(m, K_STAT, 0, "Load: %d%%", st.load);
+    else ml_row(m, K_STAT, 0, "Load: unknown");
+    ml_row(m, K_METER, st.load, "%s", "");   /* now, then the last 48 s */
+    ml_row(m, K_GRAPH, 0, "%s", "");
     if (st.usr >= 0) ml_row(m, K_STAT, 0, "User %d%%, system %d%%", st.usr, st.sys);
     else ml_row(m, K_STAT, 0, "(no idle time from kernel:");
     if (st.usr < 0) ml_row(m, K_STAT, 0, " load shown is load average)");
@@ -5814,7 +6118,7 @@ static int click(short mx, short my, short buttons)
 {
     short i;
 
-    if (in_rect(mx, my, &r_start)) return start_menu();
+    if (in_rect(mx, my, &r_start)) return (buttons & 2) ? bar_menu(r_start.g_x) : start_menu();
     for (i = 0; i < TR_N; i++)
         if (in_rect(mx, my, &r_tslot[i])) { tray_menu(i); return 0; }
     if (in_rect(mx, my, &r_tray)) { clock_menu(); return 0; }
@@ -5832,8 +6136,9 @@ static int click(short mx, short my, short buttons)
         }
         scan_tasks();
         redraw_all();
-        break;
+        return 0;
     }
+    if (buttons & 2) return bar_menu(mx);    /* empty bar */
     return 0;
 }
 
@@ -6102,6 +6407,18 @@ int main(void)
                     t.path = xstrdup(t.path); t.args = xstrdup(t.args);
                     do_item(&t, -1);
                     free(t.path); free(t.args);
+                } else if (c == 'B') {                 /* the bar's right-click menu */
+                    shot_close = 200;
+                    quit = bar_menu(r_start.g_x);
+                    shot_close = 0;
+                } else if (c == 'A') {                 /* About GoMiNT */
+                    shot_close = 200;
+                    about_panel();
+                    shot_close = 0;
+                } else if (c == 'M' && ntasks) {       /* the first task's menu */
+                    shot_close = 200;
+                    task_menu(0);
+                    shot_close = 0;
                 } else if (c == 'S') {                 /* the settings window */
                     settings_open();
                 } else if (c == 'T') {                 /* run C:\gomint\set.txt */

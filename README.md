@@ -37,15 +37,27 @@ edits `mint.cnf` and `xaaes.cnf`.
   front app is pressed in and hidden apps are greyed.
   - Left click: bring the app to the front. Left-click the front app to
     hide it.
-  - Right click: Bring to Front / Hide / Hide Others / Quit.
+  - Right click: Bring to Front / Hide / Hide Others / Quit / Kill /
+    Do not show.
+    - **Kill** stops a program that no longer responds (SIGKILL, after you
+      confirm). It can't save its work; use Quit for anything that still
+      reacts.
+    - **Do not show** takes the program off the bar for good (`noshow =`).
+      Hidden programs on the GoMiNT tab gives it its button back.
+- **The bar's own menu:** right-click the Start button or an empty part of
+  the bar for Hide automatically (ticked while it's on, saved at once),
+  GoMiNT Settings..., About GoMiNT... and Quit GoMiNT.
+
+  ![The bar's right-click menu](docs/img/bar-menu.png)
 - **Tray:** a sunken well with four live utilities and the clock in a
   small bitmap font. They are sampled every 250 ms. Click one for a panel that
   keeps updating while it is open.
   - **Drive:** its light flashes green on disk reads and writes. The panel
     has the Drives submenu and the KB read and written since GoMiNT started.
   - **CPU:** the tag shows the CPU from the `_CPU` cookie. The panel shows
-    the load, a 48-second history graph, user and system time, the load
-    average, processes and uptime.
+    the load as a figure and a bar, the 48-second history graph right under
+    the bar and just as wide, user and system time, the load average,
+    processes and uptime.
   - **Memory:** a bar showing RAM in use (red from 90%). The panel shows
     used and free memory, the largest free block, and ST-RAM and Fast RAM
     separately.
@@ -81,7 +93,8 @@ edits `mint.cnf` and `xaaes.cnf`.
 
 A cascading menu with a vertical **GoMiNT** banner (the bar's font turned
 90 degrees, on a MiNT green stripe), a small icon on each
-entry, ▸ arrows for submenus and a #3366CC highlight. Point at an entry to
+entry (folders and groups get GoMac's folder in MiNT greens), ▸ arrows for
+submenus and a #3366CC highlight. Point at an entry to
 open its submenu, click to choose, and click outside or press Esc to close.
 
 | Target              | What it does                                             |
@@ -94,8 +107,11 @@ open its submenu, click to choose, and click outside or press Esc to close.
 | `#documents`        | Recently opened documents (see below)                    |
 | `#apps`             | The last 12 programs started from GoMiNT (`#recent` still works) |
 | `#settings`         | Opens the settings window                                |
-| `#hideothers` `#showall` `#about` `#quit` | Built-in commands             |
+| `#about`            | About GoMiNT: the version and a short guide to using the bar |
+| `#hideothers` `#showall` `#quit` | Built-in commands                    |
 | `#shutdown`         | Shut Down or Restart: every app is asked to quit, then MiNT halts or reboots |
+
+![About GoMiNT](docs/img/about.png)
 
 ### Documents
 
@@ -169,8 +185,10 @@ changed; **Cancel** or the close box forgets the changes after asking.
 
 GoMiNT's own settings from `gomint.cnf`, grouped as Start button, Taskbar,
 Text, Menus and System files: button text, leaf colour, menu banner,
-position, always on top, auto-hide, accessories, the clock, fonts, how many documents
-to remember, and which system files GoMiNT may edit. It works like the MiNT
+position, always on top, auto-hide, hidden programs, accessories, the clock, fonts,
+how many documents to remember, and which system files GoMiNT may edit.
+**Hidden programs** lists the programs taken off the bar with Do not show;
+Change gives one, or all of them, their buttons back. It works like the MiNT
 and XaAES tabs below: **Change...** picks from a menu (the button text menu
 ends in **Other...** for your own) or asks for a value, and **Use Default**
 comments the line out. Quick launch and `appicon` lines are listed under
@@ -300,6 +318,7 @@ accessories = 0 | 1
 clock       = 12 | 24
 ontop       = 1 | 0
 autohide    = 0 | 1
+noshow      = THING; XAAESNAP                 (programs without a task button)
 documents   = 15                              (recent documents, 1-30)
 manage      = MiNT; XaAES                     (config tabs GoMiNT may edit; default none)
 leaf        = mint | sage
@@ -441,6 +460,11 @@ make DEFS=                 # without them: "Start" and the clock in the font
 
 ## Known limitations
 
+- After **Kill** under ARAnyM's EmuTOS VDI, the next program that closes a
+  VDI workstation (GoMiNT itself when it quits or restarts) can die with a
+  memory violation: the killed program's workstation was in its own memory,
+  which the kernel freed without the VDI knowing. Quit is always the safer
+  choice; Kill is for programs that are stuck anyway.
 - The desktop work area is only reduced with the XaAES patch below; on a
   stock XaAES fulled windows still extend under the bar.
 - Colours come from the stock NVDI palette, so #CCCCCC grey shows as
