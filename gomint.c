@@ -117,7 +117,7 @@ enum { K_SEP, K_RUN, K_FILE, K_FOLDER, K_DRIVES, K_RECENT, K_GROUP,
        K_DOCS, K_DOC,                   /* documents submenu, one document */
        K_STAT, K_METER, K_GRAPH };      /* live panels: text, bar, history */
 enum { IC_NONE, IC_FOLDER, IC_APP, IC_DOC, IC_DRIVE, IC_RECENT, IC_SHUT, IC_GEAR,
-       IC_INFO, IC_CHECK, IC_CROSS };
+       IC_INFO, IC_CHECK, IC_CROSS, IC_TASKMAN };
 enum { A_NONE, A_HIDEOTHERS, A_SHOWALL, A_ABOUT, A_QUIT, A_SHUTDOWN,
        A_TFRONT, A_THIDE, A_THIDEOTHERS, A_TQUIT, A_CLEARDOCS,
        A_SETTINGS, A_AUTOHIDE, A_TKILL, A_TNOSHOW, A_TASKMAN };
@@ -383,7 +383,7 @@ static void add_cfg_item(MLIST *m, char *val)
         { "#showall",    K_ACTION, A_SHOWALL,    IC_NONE   },
         { "#settings",   K_ACTION, A_SETTINGS,   IC_GEAR   },
         { "#about",      K_ACTION, A_ABOUT,      IC_INFO   },
-    { "#taskman",    K_ACTION, A_TASKMAN,    IC_NONE   },
+    { "#taskman",    K_ACTION, A_TASKMAN,    IC_TASKMAN },
         { "#quit",       K_ACTION, A_QUIT,       IC_NONE   },
         { "#shutdown",   K_ACTION, A_SHUTDOWN,   IC_SHUT   },
         { NULL, 0, 0, 0 }
@@ -1219,22 +1219,39 @@ static const char *const folder_bits[16] = {
     ".........###33.",
 };
 
-/* About GoMiNT: an i in the power symbol's ring (rows 2-12 are its
- * pixels, row 1 closes the gap the stem leaves), so the icons match */
+/* About GoMiNT: an i in the power symbol's ring -- its round bottom half
+ * (rows 7-12), mirrored for the top -- centred both ways */
 static const char *const info_bits[13] = {
     "............",
-    "...633336...",
-    "..33....33..",
-    ".333....333.",
-    "633..33..336",
-    "639.......36",
-    "33..333...33",
+    "....9669....",
+    "..96333369..",
+    ".9639..9369.",
+    "963..33..369",
+    "669......966",
+    "33...33...33",
     "63...33...36",
     "669..33..966",
     "963.3333.369",
     ".9639..9369.",
     "..96333369..",
     "....9669....",
+};
+
+/* Task Manager: a box with a jagged graph in it */
+static const char *const taskman_bits[13] = {
+    "............",
+    "633333333336",
+    "3..........3",
+    "3.......3..3",
+    "3......33..3",
+    "3..3...3.3.3",
+    "3.33..3..3.3",
+    "33.3..3..333",
+    "3...333....3",
+    "3....3.....3",
+    "3..........3",
+    "633333333336",
+    "............",
 };
 
 /* not there: a cross in the same greys */
@@ -1355,6 +1372,9 @@ static void draw_icon(short icon, short x, short y, int hilite)
         break;
     case IC_CHECK:                               /* an option that is on */
         draw_grey(check_bits, 12, x, y, hilite);
+        break;
+    case IC_TASKMAN:                             /* Task Manager */
+        draw_grey(taskman_bits, 12, x, y, hilite);
         break;
     case IC_CROSS:                               /* not there */
         draw_grey(cross_bits, 12, x, y, hilite);
@@ -3357,7 +3377,7 @@ static const struct { const char *label, *kw; short icon; } s_builtins[] = {
     { "Show All",           "#showall",    IC_NONE   },
     { "GoMiNT Settings...", "#settings",   IC_GEAR   },
     { "About GoMiNT...",    "#about",      IC_INFO   },
-    { "Task Manager...",    "#taskman",    IC_NONE   },
+    { "Task Manager...",    "#taskman",    IC_TASKMAN },
     { "Quit GoMiNT",        "#quit",       IC_NONE   },
     { "Shut Down...",       "#shutdown",   IC_SHUT   },
 };
@@ -5960,7 +5980,7 @@ static int bar_menu(short x)
     ml_action(&m, "Hide automatically", A_AUTOHIDE, opt_autohide ? IC_CHECK : IC_NONE);
     if (swin >= 0 && m.n) m.it[m.n - 1].disabled = 1;   /* the settings own gomint.cnf */
     ml_sep(&m);
-    ml_action(&m, "Task Manager...", A_TASKMAN, IC_NONE);
+    ml_action(&m, "Task Manager...", A_TASKMAN, IC_TASKMAN);
     ml_action(&m, "GoMiNT Settings...", A_SETTINGS, IC_GEAR);
     ml_action(&m, "About GoMiNT...", A_ABOUT, IC_INFO);
     ml_sep(&m);
