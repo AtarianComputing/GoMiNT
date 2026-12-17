@@ -48,7 +48,7 @@ patches](#optional-patches) only add features.
 
 ![The tray and clock, 3x](docs/img/bar-right-3x.png)
 
-- **Start button:** a 16x16 pixel-art mint leaf (`art/icons.txt`), in mint
+- **Start button:** a 16x16 pixel-art mint leaf, in mint
   or sage green (`leaf =`), and the button text (`label =`):
   - `Go!` (the default) is drawn as bold italic pixel art with speed
     stripes;
@@ -376,10 +376,8 @@ icon of their own.
 
 ## Pixel art
 
-All of GoMiNT's own art is in `art/icons.txt` as 16x16 character grids,
-using stock NVDI 256-colour pens (6x6x6 cube = `15 + 36r + 6g + b`).
-`python3 art/genart.py` checks the grids, writes `gomint_art.h` and renders
-`art/icons-preview.png`.
+All of GoMiNT's own art is in `gomint_art.h` as 16x16 pixel grids, using
+stock NVDI 256-colour pens (6x6x6 cube = `15 + 36r + 6g + b`).
 
 ## Kernel patch for CPU load and disk activity
 
@@ -463,7 +461,6 @@ itself, so no GDOS is needed. Set them in `gomint.cnf`:
 A bare file name is looked up next to `gomint.cnf`, then in `C:\GEMSYS`.
 Both Atari and PC byte order load. If the small font is missing the normal
 one is used for both; if neither loads, the system font is used.
-`art/gemfnt.py` renders a proof sheet of any `.FNT` files.
 
 ## Builds
 

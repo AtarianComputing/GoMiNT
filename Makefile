@@ -13,9 +13,13 @@ gomint.app: gomint.c gomint_art.h gomac_copy.h
 	$(CC) $(CFLAGS) $(DEFS) -o $@ gomint.c $(LIBS)
 	$(STRIP) $@
 
-# regenerate the art header after editing art/icons.txt
+# regenerate the art header after editing art/icons.txt (the pixel-art
+# sources are kept outside the repository; without them the committed
+# gomint_art.h is used as it is)
+ifneq ($(wildcard art/genart.py),)
 gomint_art.h: art/icons.txt art/genart.py
 	python3 art/genart.py
+endif
 
 
 clean:
