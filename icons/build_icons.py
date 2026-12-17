@@ -1,29 +1,68 @@
-"""Build GMICONS.RSC: GoMiNT's 16x16 task icons, from the icon collection.
+"""Build GMICONS.RSC, GoMiNT's standard 16x16 icon set.
 
-Sources (in src/), best first for a name that appears more than once:
-  stic.rsc       16x16 colour minis (MagiC's StIc), used as they are
-  winicons.rsc   16x16 minis made for XGEM: the white ring added around
-                 each shape for dark backgrounds is removed
-  mini.rsc, ashmini.rsc   Jinnee minis
-  cicons.rsc     48x48 icons: programs without a mini get one shrunk 3:1
-An icon with a 256-colour version beats one without.  Names starting with
-a lowercase letter + capital (xCOPS, qCAB...) are spare copies: skipped.
-
+The icons are picked from icon collections that are not part of this
+repository: put the resource files in src/ (see LOCAL below) to rebuild.
+  HAND     hand-made 16x16 minis, taken as they are
+  BIG      48x48 icons made into clean 16x16 ones by minify.py
 Each icon is written with a 256-colour, a 16-colour and a mono version.
-    python build_icons.py [--method mode|average|outline|centre]
+    python3 build_icons.py
 writes GMICONS.RSC and proof/gmicons.png.
 """
-import re
+import os
 import struct
 import sys
 import icontools as T
+import minify
 import rsc
-import shrink
 
-HAND = ['stic', 'winicons', 'mini', 'ashmini']
-EXTRA_CICONS = ['TERADESK', 'TREEVIEW', 'TASKBAR', 'KOBOLD', 'DIGGER', 'GFA BASIC',
-                'MINT', 'CNTRL PANEL', 'TXT EDITOR', 'CORRECT', 'RAVEN', 'EMU MAC APP']
-SPARE = re.compile(r'^[a-z][A-Z0-9_]')
+# the local collections, best first when a name is in more than one
+LOCAL = ['stic', 'winicons', 'mini', 'ashmini']
+BIGFILE = 'cicons'
+
+# hand-made minis: name in the collection, or (name, new name)
+HAND = [
+    '*.ACC', '*.APP', 'VT52', 'QED', 'FOLDER',
+    '1STVIEW', 'ADAMAS', 'AFTP', 'ArtWorx', 'BUBBLE', 'CAB', 'CALAMUS', 'CALC',
+    'CAT', 'CHATWIN', 'CONNECT', 'COPS', 'DIALER', 'DISKUTIL', 'EASE', 'EMAILER',
+    'EVEREST', 'FIFFI', 'FIND_IT', 'GEMVIEW', 'Gemini', 'GET_IP', 'HYP',
+    'ICONNECT', 'INTRFACE', 'jinnee', 'JOE', ('KOBOLD_3', 'KOBOLD'), 'KRONOS',
+    'LUNA', 'LZHSHELL', 'MAGXDESK', 'MIDNIGHT', 'MSWEEPER', 'MYMAIL', 'NET_TIME',
+    'Netscape', 'PAPILLON', 'PAPYRUS', 'PLAYMYCD', 'POPFOLD', 'PROTEXT', 'PURE_C',
+    'RSM', 'SCRIPT', 'SCRIPTER', 'SCSITOOL', 'SOCKETS', 'ST-GUIDE', 'STRIPPER',
+    'STZIP', 'SYSTIME', 'TEXEL', 'TREEVIEW', 'WINCOM', 'WINVIEW', 'XGEMSTYL',
+    'YUKON', 'ZControl', 'ZVIEW',
+    ('_PAINT', 'PAINT'), ('_Sound', 'SOUND'), ('_TTF', 'TTF'),
+]
+
+# big icons: (name in the collection, kind for minify, names to give it)
+BIG = [
+    ('TERADESK',    'object', ['TERADESK', 'DESKTOP']),
+    ('NETSURF',     'app',    ['NETSURF', 'NS']),
+    ('APP ANIPLAY', 'app',    ['ANIPLAY']),
+    ('APP MX',      'app',    ['MXPLAY']),
+    ('APP SHUTDWN', 'app',    ['SHUTDOWN']),
+    ('APP VISION',  'app',    ['VISION']),
+    ('APP VNC',     'app',    ['VNC']),
+    ('APP TELNET',  'app',    ['TELNET']),
+    ('APP XSERVER', 'app',    ['XSERVER']),
+    ('APP FINDIT',  'app',    ['FINDIT']),
+    ('GFA BASIC',   'app',    ['GFABASIC']),
+    ('APP FTP',     'app',    ['FTP']),
+    ('APP CLOCK',   'app',    ['CLOCK']),
+    ('APP TROLL',   'app',    ['TROLL']),
+    ('APP AIRC',    'app',    ['AIRC']),
+    ('APP ADDRESS', 'app',    ['ADDRESS']),
+    ('APP LITCHI',  'app',    ['LITCHI']),
+    ('APP CHESS',   'app',    ['CHESS']),
+    ('APP PACMAN',  'app',    ['PACMAN']),
+    ('APP OPENTTD', 'app',    ['OPENTTD']),
+    ('APP SCUMM',   'app',    ['SCUMMVM']),
+    ('HOME',        'app',    ['HOME']),
+    ('PDF',         'file',   ['PDF']),
+    ('FLOPPY',      'object', ['FLOPPY']),
+    ('CD-ROM',      'object', ['CD-ROM']),
+    ('USB STICK',   'object', ['USB']),
+]
 
 
 def pad16(pens, mask):
@@ -38,7 +77,8 @@ def pad16(pens, mask):
 
 
 def strip_ring(pens, mask):
-    """remove white pixels that touch the outside (one ring)"""
+    """remove white pixels that touch the outside (one ring): the XGEM
+    minis have one around each shape for dark backgrounds"""
     h, w = len(pens), len(pens[0])
     out = [row[:] for row in mask]
 
@@ -52,43 +92,43 @@ def strip_ring(pens, mask):
     return pens, out
 
 
-def short_name(n):
-    n = n.strip()
-    for pre in ('APP ', 'ACC '):
-        if n.upper().startswith(pre):
-            n = n[len(pre):]
-    return n[:11]
-
-
-def collect(method):
-    icons = {}          # upper name -> dict(name, pens, mask, src, has8)
-
-    def offer(name, pens, mask, src, has8):
-        key = name.upper()
-        old = icons.get(key)
-        if old is None or (has8 and not old['has8'] and old['src'] != 'cicons'):
-            icons[key] = dict(name=name, pens=pens, mask=mask, src=src, has8=has8)
-
-    for src in HAND:
+def collect():
+    for f in LOCAL + [BIGFILE]:
+        if not os.path.exists('src/%s.rsc' % f):
+            sys.exit('src/%s.rsc is missing: the icon collections are not in the repository' % f)
+    minis = {}                                   # upper name -> best 16x16
+    for src in LOCAL:
         for ic in rsc.read('src/%s.rsc' % src):
-            if ic['w'] != 16 or ic['h'] > 16 or SPARE.match(ic['name']) or not ic['name'].strip():
+            n = ic['name'].strip()
+            if ic['w'] != 16 or ic['h'] > 16 or not n:
+                continue
+            has8 = 8 in ic['colour']
+            old = minis.get(n.upper())
+            if old and (old['has8'] or not has8):
                 continue
             pens, mask = T.decode(ic)
             if src == 'winicons':
                 pens, mask = strip_ring(pens, mask)
             pens, mask = pad16(pens, mask)
-            offer(ic['name'].strip()[:11], pens, mask, src, 8 in ic['colour'])
-    fn = dict(shrink.METHODS)[method]
-    for ic in rsc.read('src/cicons.rsc'):
-        n = ic['name'].strip()
-        if not (n.upper().startswith(('APP ', 'ACC ')) or n in EXTRA_CICONS):
-            continue
-        name = short_name(n)
-        if name.upper() in icons:
-            continue
-        pens, mask = fn(*T.decode(ic, 8))
-        icons[name.upper()] = dict(name=name, pens=pens, mask=mask, src='cicons', has8=True)
-    return sorted(icons.values(), key=lambda i: i['name'].upper())
+            minis[n.upper()] = dict(pens=pens, mask=mask, src=src, has8=has8)
+    icons = []
+    for h in HAND:
+        old, new = h if isinstance(h, tuple) else (h, h)
+        m = minis.get(old.upper())
+        assert m, 'no mini named %s' % old
+        icons.append(dict(name=new, pens=m['pens'], mask=m['mask'], src=m['src']))
+    big = {ic['name'].strip(): ic for ic in rsc.read('src/%s.rsc' % BIGFILE)}
+    for old, kind, names in BIG:
+        assert old in big, 'no big icon named %s' % old
+        pens, mask = minify.minify(big[old], kind)
+        for n in names:
+            icons.append(dict(name=n, pens=pens, mask=mask, src='big'))
+    seen = set()
+    for i in icons:
+        assert i['name'].upper() not in seen, 'two icons named ' + i['name']
+        assert len(i['name']) <= 11, i['name']
+        seen.add(i['name'].upper())
+    return sorted(icons, key=lambda i: i['name'].upper())
 
 
 # ---- writing the RSC ------------------------------------------------------
@@ -186,10 +226,7 @@ def write_rsc(icons, out):
 
 
 if __name__ == '__main__':
-    method = 'mode'
-    if '--method' in sys.argv:
-        method = sys.argv[sys.argv.index('--method') + 1]
-    icons = collect(method)
+    icons = collect()
     size = write_rsc(icons, 'GMICONS.RSC')
     # check it reads back
     back = rsc.read('GMICONS.RSC')
@@ -198,8 +235,7 @@ if __name__ == '__main__':
         p, m = T.decode(b, 8)
         assert m == a['mask'] and all(p[y][x] == a['pens'][y][x] for y in range(16)
                                       for x in range(16) if m[y][x]), a['name']
-    tag = {'stic': 'S', 'winicons': 'W', 'mini': 'M', 'ashmini': 'A', 'cicons': 'c'}
-    T.sheet([('%s %s' % (tag[i['src']], i['name']), [(i['pens'], i['mask'])]) for i in icons],
+    T.sheet([(i['name'], [(i['pens'], i['mask'])]) for i in icons],
             'proof/gmicons.png', scale=3, cols=14, cell=76)
     from collections import Counter
-    print('%d icons, %d bytes; sources %s' % (len(icons), size, dict(Counter(i['src'] for i in icons))))
+    print('%d icons, %d bytes (%s)' % (len(icons), size, dict(Counter(i['src'] for i in icons))))

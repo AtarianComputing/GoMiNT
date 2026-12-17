@@ -50,7 +50,7 @@ quick = QED      | QED      | C:\QED\QED.APP
 #   path.  icon: one of ours or a name from the icon files.  Without a
 #   line here: the quick launch icon, then an icon named after the program
 #   (QED.APP -> QED), then the built-in defaults, then *.APP / *.ACC.
-# appicon = HIGHWIRE.APP | APP HWIRE
+# appicon = NS.PRG | NETSURF
 
 # Menu entries:  item = Label | target | arguments
 #

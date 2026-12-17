@@ -11,3 +11,5 @@ art/virtue-src/
 # left behind by settings tests
 *.bak
 *.tmp
+# icon collections GMICONS.RSC is picked from: local only
+icons/src/
