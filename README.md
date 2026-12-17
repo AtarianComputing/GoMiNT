@@ -6,6 +6,12 @@ classic Mac OS: a Start menu, quick launch icons, a button for every running
 program, live tray utilities and a clock, plus a settings window that also
 edits `mint.cnf` and `xaaes.cnf`.
 
+The author is a big fan of GoMac, used it for years, and always wanted it
+on the Atari. GoMiNT is that port, and it now does much more than the
+original GoMac: a Task Manager, live tray panels, auto-hide, Kill and
+Do not show for stuck or unwanted programs, and a settings window for
+MiNT and XaAES as well.
+
 ![GoMiNT on XaAES](docs/img/start-menu.png)
 
 - [The bar](#the-bar)
@@ -14,7 +20,8 @@ edits `mint.cnf` and `xaaes.cnf`.
   XaAES tabs
 - [Task icons](#task-icons)
 - [Configuration](#configuration-gomintcnf)
-- [Kernel patch](#kernel-patch-for-cpu-load-and-disk-activity),
+- [Optional patches](#optional-patches),
+  [Kernel patch](#kernel-patch-for-cpu-load-and-disk-activity),
   [Shut Down](#shut-down-and-restart), [Fonts](#fonts)
 - [Building and testing](#building-and-testing), [Releases](#releases)
 
@@ -383,9 +390,11 @@ Network columns:
 `kernel/build-kernel.sh` builds `mintara.prg` in the WSL workbench and
 installs it into ARAnyM, keeping the original as `mintara.prg.orig`.
 
-Without the patch, GoMiNT shows the 1-minute load average instead of the
-CPU load, and the drive panel says activity needs the patch. Memory and
-network work on a stock kernel.
+Without `apply-kstat.py`, the CPU panel says the load is N/A and the tray
+meter shows the 1-minute load average; the drive panel says activity is
+N/A. Without `apply-procio.py`, the Task Manager's Disk and Network
+columns say N/A. Memory, the tray's network meter and the Task Manager's
+CPU column work on a stock kernel.
 
 ## XaAES patch: the desktop work area
 
@@ -476,6 +485,18 @@ make DEFS=                 # without them: "Start" and the clock in the font
   - `aranym-cnf.sh`: the MiNT and XaAES tabs. It backs up ARAnyM's real
     `mint.cnf` and `xaaes.cnf`, edits and saves them, shows the changes,
     then restores them.
+
+## Optional patches
+
+GoMiNT runs on stock FreeMiNT and XaAES. The patches below only add
+features; without one, GoMiNT says N/A where its numbers would be, and
+**About GoMiNT** lists which patches are installed.
+
+| Patch | Without it |
+|-------|------------|
+| Kernel CPU/disk counters (`kernel/apply-kstat.py`) | CPU load N/A (the tray meter shows the load average), drive activity N/A |
+| Kernel per-process I/O (`kernel/apply-procio.py`) | Task Manager Disk and Network N/A |
+| XaAES work area (`xaaes/apply-workarea.py`) | full-size windows can cover the bar |
 
 ## Requirements
 

@@ -1413,6 +1413,18 @@ static long read_kern(const char *name, char *buf, long size)
     return n;
 }
 
+/* the kernel patch kernel/apply-procio.py: u:\kern\<pid>\io */
+static int have_procio(void)
+{
+    static short known = -1;
+    if (known < 0) {
+        char n[24], b[160];
+        snprintf(n, sizeof n, "%d\\io", Pgetpid());
+        known = read_kern(n, b, sizeof b) > 0;
+    }
+    return known;
+}
+
 static int kv(const char *buf, const char *key, unsigned long *v)
 {
     const char *p = strstr(buf, key);
@@ -3122,6 +3134,7 @@ static void no_show(short id)
 }
 
 static void reserve_desk(int on);
+static int workarea_ok(void);
 static void bar_place(int hide);
 
 /* Hide automatically, from the bar's menu: now and in gomint.cnf */
@@ -5949,6 +5962,23 @@ static void about_panel(void)
     ml_row(&m, K_STAT, 0, "%s", "Clock: click for the date.");
     ml_sep(&m);
     ml_row(&m, K_STAT, 0, "%s", "Change it all in GoMiNT Settings.");
+    ml_sep(&m);
+    ml_row(&m, K_STAT, 0, "%s", "Optional patches (see README):");
+    if (st.have_idle) ml_row(&m, K_STAT, 0, "%s", "  Kernel CPU/disk counters: yes");
+    else {
+        ml_row(&m, K_STAT, 0, "%s", "  Kernel CPU/disk counters: no;");
+        ml_row(&m, K_STAT, 0, "%s", "    CPU load, drive activity N/A");
+    }
+    if (have_procio()) ml_row(&m, K_STAT, 0, "%s", "  Kernel per-process I/O: yes");
+    else {
+        ml_row(&m, K_STAT, 0, "%s", "  Kernel per-process I/O: no;");
+        ml_row(&m, K_STAT, 0, "%s", "    Task Manager Disk/Network N/A");
+    }
+    if (workarea_ok()) ml_row(&m, K_STAT, 0, "%s", "  XaAES work area: yes");
+    else {
+        ml_row(&m, K_STAT, 0, "%s", "  XaAES work area: no; full-size");
+        ml_row(&m, K_STAT, 0, "%s", "    windows can cover the bar");
+    }
 
     memset(&pick, 0, sizeof pick);
     if (run_menu(&m, r_start.g_x, menu_y(scr_h), 0, &pick)) {
@@ -6013,13 +6043,14 @@ static void cpu_panel(MLIST *m)
 {
     unsigned long u = st.uptime;
     ml_row(m, K_STAT, 0, "Processor: 68%s", cpu_txt);
-    if (st.load >= 0) ml_row(m, K_STAT, 0, "Load: %d%%", st.load);
+    if (!st.have_idle) ml_row(m, K_STAT, 0, "Load: N/A (needs the kernel patch)");
+    else if (st.load >= 0) ml_row(m, K_STAT, 0, "Load: %d%%", st.load);
     else ml_row(m, K_STAT, 0, "Load: unknown");
     ml_row(m, K_METER, st.load, "%s", "");   /* now, then the last 48 s */
     ml_row(m, K_GRAPH, 0, "%s", "");
     if (st.usr >= 0) ml_row(m, K_STAT, 0, "User %d%%, system %d%%", st.usr, st.sys);
-    else ml_row(m, K_STAT, 0, "(no idle time from kernel:");
-    if (st.usr < 0) ml_row(m, K_STAT, 0, " load shown is load average)");
+    else ml_row(m, K_STAT, 0, "Meter and graph: load average,");
+    if (st.usr < 0) ml_row(m, K_STAT, 0, " see GoMiNT's README");
     ml_sep(m);
     ml_row(m, K_STAT, 0, "Load average: %s %s %s", st.avg[0], st.avg[1], st.avg[2]);
     ml_row(m, K_STAT, 0, "Processes: %d running of %d", st.running, st.nproc);
@@ -6064,7 +6095,7 @@ static void disk_panel(MLIST *m)
     ml_add(m, "Drives", K_DRIVES, IC_DRIVE);
     ml_sep(m);
     if (!st.have_idle) {
-        ml_row(m, K_STAT, 0, "Activity needs the GoMiNT");
+        ml_row(m, K_STAT, 0, "Activity: N/A, it needs GoMiNT's");
         ml_row(m, K_STAT, 0, "kernel patch (see README)");
         return;
     }
@@ -6356,6 +6387,13 @@ static void tm_draw_list(void)
     short i, x0 = r.g_x + 2, w = r.g_w - 4 - S_SBW, y;
     char b[32];
     short busy = st.load;
+    if (!st.have_idle) {                     /* no idle time: add the processes up */
+        short k;
+        busy = -1;
+        for (k = 0; k < ntmv; k++)
+            if (tmv[k].pct >= 0) busy = (busy < 0 ? 0 : busy) + tmv[k].pct;
+        if (busy > 100) busy = 100;
+    }
     unsigned long fr = st.have_mem ? st.mem_free : st.largest;
 
     tm_head(r.g_x, x0 + TM_X_PID - 34, "Process");
@@ -6384,9 +6422,9 @@ static void tm_draw_list(void)
         tm_rtext(x0 + TM_X_CPU, ty, b, fg);
         tm_fmt_mem(b, sizeof b, t->kb);
         tm_rtext(x0 + TM_X_MEM, ty, b, fg);
-        tm_fmt_rate(b, sizeof b, t->dps);
+        if (t->has_io) tm_fmt_rate(b, sizeof b, t->dps); else strcpy(b, "N/A");
         tm_rtext(x0 + TM_X_DISK, ty, b, fg);
-        tm_fmt_rate(b, sizeof b, t->nps);
+        if (t->has_io) tm_fmt_rate(b, sizeof b, t->nps); else strcpy(b, "N/A");
         tm_rtext(x0 + TM_X_NET, ty, b, fg);
     }
     sb_draw(&tm_list_r, TM_ROWS, ntmv, tm_top);
@@ -6400,7 +6438,13 @@ static void tm_draw_list(void)
             snprintf(line, sizeof line, "Processes: %d     CPU usage: %d%%     Free memory: %s", ntmv, busy, a);
         else
             snprintf(line, sizeof line, "Processes: %d     CPU usage: -     Free memory: %s", ntmv, a);
-        s_text(tm_status_r.g_x + 2, tm_status_r.g_y + (tm_status_r.g_h - s_small_h()) / 2, line, C_BLACK, 0);
+        /* font_draw centres capitals on an hchar line */
+        short lh = s_small_h() + 2, y0 = tm_status_r.g_y + 2 + lh / 2 - hchar / 2;
+        s_text(tm_status_r.g_x + 2, y0, line, C_BLACK, 0);
+        if (!have_procio())
+            s_text(tm_status_r.g_x + 2, y0 + lh,
+                   "Disk and Network: N/A, they need GoMiNT's kernel patch (see README).",
+                   C_BLACK, 0);
     }
     cur_font = &font_normal;
 }
@@ -6457,6 +6501,9 @@ static void tm_refresh(void)
 }
 
 /* ---- the window ---- */
+/* the status line, and a second one when Disk and Network are N/A */
+static short tm_status_h(void) { return (have_procio() ? 1 : 2) * (s_small_h() + 2) + 2; }
+
 static void tm_layout(void)
 {
     short bh = hchar + 7, i, bw = 96;
@@ -6467,7 +6514,7 @@ static void tm_layout(void)
     tm_status_r.g_x = tm_list_r.g_x;
     tm_status_r.g_y = tm_list_r.g_y + tm_list_r.g_h + 4;
     tm_status_r.g_w = tm_list_r.g_w;
-    tm_status_r.g_h = s_small_h() + 4;
+    tm_status_r.g_h = tm_status_h();
     for (i = 0; i < TB_N; i++) {
         tm_btn[i].g_w = bw; tm_btn[i].g_h = bh;
         tm_btn[i].g_y = tm_status_r.g_y + tm_status_r.g_h + 6;
@@ -6478,7 +6525,7 @@ static void tm_layout(void)
 static short tm_work_w(void) { return S_M + TM_X_NET + 8 + S_SBW + 4 + S_M; }
 static short tm_work_h(void)
 {
-    return S_M + TM_HEAD + TM_ROWS * S_ROW + 4 + 4 + s_small_h() + 4 + 6 + hchar + 7 + S_M;
+    return S_M + TM_HEAD + TM_ROWS * S_ROW + 4 + 4 + tm_status_h() + 6 + hchar + 7 + S_M;
 }
 
 static void tm_close(void)
@@ -6669,6 +6716,7 @@ static int open_window(void)
  * and nothing changes. */
 static GRECT desk0;
 static short desk_reserved;
+static short wa_ok = -1;                 /* XaAES takes WF_WORKXYWH; -1 not tried */
 
 static void reserve_desk(int on)
 {
@@ -6677,10 +6725,22 @@ static void reserve_desk(int on)
         if (opt_top) { short y2 = y + h; y = by + bh; h = y2 - y; }
         else h = by - y;
         desk_reserved = wind_set(0, WF_WORKXYWH, x, y, w, h) != 0;
+        wa_ok = desk_reserved;
     } else if (desk_reserved) {
         wind_set(0, WF_WORKXYWH, -1, -1, -1, -1);
         desk_reserved = 0;
     }
+}
+
+/* does XaAES have the work area patch?  With auto-hide nothing was
+ * reserved yet: set the whole desktop and back, which changes nothing */
+static int workarea_ok(void)
+{
+    if (wa_ok < 0) {
+        wa_ok = wind_set(0, WF_WORKXYWH, desk0.g_x, desk0.g_y, desk0.g_w, desk0.g_h) != 0;
+        if (wa_ok) wind_set(0, WF_WORKXYWH, -1, -1, -1, -1);
+    }
+    return wa_ok;
 }
 
 /* auto-hide: the window shrinks to a 2 px strip at the bar's screen edge
