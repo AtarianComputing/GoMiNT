@@ -12,7 +12,7 @@ original GoMac: a Task Manager, live tray panels, auto-hide, Kill and
 Do not show for stuck or unwanted programs, and a settings window for
 MiNT and XaAES as well.
 
-![GoMiNT on XaAES](docs/img/start-menu.png)
+![GoMiNT on a Raven 060: the Start menu, GoMiNT Settings, About GoMiNT and the Task Manager](docs/img/raven.png)
 
 - [Installation](#installation)
 - [The bar](#the-bar)
