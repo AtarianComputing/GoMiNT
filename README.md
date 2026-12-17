@@ -60,8 +60,11 @@ MiNT and XaAES as well.
   CPU it used over the last second, its process ID, its memory (KB, or MB
   from a megabyte on), and how much it read and wrote on drives (Disk) and
   through sockets (Network) per second. Disk and Network need the kernel
-  patch below and show "-" without it. The list updates every second; the line under it has the number of
+  patch below and show N/A without it. The list updates every second; the line under it has the number of
   processes, the total CPU usage (the same as the tray's) and free memory.
+  - Click a column heading to sort by it, and again to reverse the order;
+    an arrow in the heading shows which way. Numbers sort biggest first,
+    names and PIDs from the top. The selection stays selected.
   - **Switch To** (or Return) brings a GEM program to the front; those
     have a window icon.
   - **End Task** (or Delete) asks a GEM program to quit, as Quit does; any
@@ -119,6 +122,8 @@ A cascading menu with a vertical **GoMiNT** banner (the bar's font turned
 entry (folders and groups get GoMac's folder in MiNT greens), ▸ arrows for
 submenus and a #3366CC highlight. Point at an entry to
 open its submenu, click to choose, and click outside or press Esc to close.
+
+![The Start menu with Programs open](docs/img/start-menu-programs.png)
 
 | Target              | What it does                                             |
 |---------------------|----------------------------------------------------------|

@@ -1219,16 +1219,16 @@ static const char *const folder_bits[16] = {
     ".........###33.",
 };
 
-/* About GoMiNT: an i in the power symbol's ring, the same 2 px strokes
- * and greys, so the three menu icons match */
+/* About GoMiNT: an i in the power symbol's ring (rows 2-12 are its
+ * pixels, row 1 closes the gap the stem leaves), so the icons match */
 static const char *const info_bits[13] = {
-    "....9669....",
-    "..96333369..",
-    ".9639..9369.",
-    "963..33..369",
-    "669......966",
-    "63..333...36",
-    "33...33...33",
+    "............",
+    "...633336...",
+    "..33....33..",
+    ".333....333.",
+    "633..33..336",
+    "639.......36",
+    "33..333...33",
     "63...33...36",
     "669..33..966",
     "963.3333.369",
@@ -2106,7 +2106,8 @@ static void open_sub(short level, short i)
  * On success the chosen item is copied to *out (caller frees path/args).
  */
 #ifdef SHOTS
-static short shot_close;              /* test builds: close menu after n polls */
+static short shot_close;
+static short shot_sub = -1;           /* test builds: open this item's submenu */              /* test builds: close menu after n polls */
 static short shot_net = -1;          /* test builds: forced network lights */
 static short shot_io = -1;           /* test builds: forced drive light */
 #endif
@@ -2152,6 +2153,13 @@ static int run_menu(MLIST *root, short x, short y, int banner, MITEM *out)
         return 0;
     }
 
+#ifdef SHOTS
+    if (shot_sub >= 0 && shot_sub < root->n && has_sub(&root->it[shot_sub])) {
+        set_sel(0, shot_sub);
+        open_sub(0, shot_sub);
+    }
+    shot_sub = -1;
+#endif
     while (!done) {
         short level = -1, i, L;
 
@@ -6226,8 +6234,34 @@ static int tm_parse(const char *buf, TMPROC *t)
     return 1;
 }
 
-/* by process id: rows stay put while the numbers change */
-static int tm_cmp(const TMPROC *a, const TMPROC *b) { return a->pid - b->pid; }
+/* sorting: by the column whose heading was clicked, again: reversed.
+ * Ties go by process id. */
+enum { TS_NAME, TS_PID, TS_CPU, TS_MEM, TS_DISK, TS_NET, TS_N };
+static short tm_sort = TS_PID, tm_desc;
+
+#define TM_CMPV(a, b) ((a) < (b) ? -1 : (a) > (b) ? 1 : 0)
+static int tm_cmp(const TMPROC *a, const TMPROC *b)
+{
+    int d = 0;
+    switch (tm_sort) {
+    case TS_NAME: d = strcasecmp(a->name, b->name); break;
+    case TS_CPU:  d = TM_CMPV(a->pct, b->pct); break;
+    case TS_MEM:  d = TM_CMPV(a->kb, b->kb); break;
+    case TS_DISK: d = TM_CMPV(a->dps, b->dps); break;
+    case TS_NET:  d = TM_CMPV(a->nps, b->nps); break;
+    }
+    if (tm_desc) d = -d;
+    return d ? d : a->pid - b->pid;
+}
+
+static void tm_sort_list(TMPROC *v, short n)
+{
+    short i, k;
+    for (i = 1; i < n; i++)                  /* insertion sort: a few dozen */
+        for (k = i; k > 0 && tm_cmp(&v[k - 1], &v[k]) > 0; k--) {
+            TMPROC t = v[k]; v[k] = v[k - 1]; v[k - 1] = t;
+        }
+}
 
 static void tm_sample(void)
 {
@@ -6280,10 +6314,7 @@ static void tm_sample(void)
         t->app = t->pid > 0 ? appl_find((const char *)(0xFFFF0000UL | (unsigned short)t->pid)) : -1;
         if (t->app < 0) t->app = -1;
     }
-    for (i = 1; i < n; i++)                  /* insertion sort: a few dozen */
-        for (k = i; k > 0 && tm_cmp(&tm_new[k - 1], &tm_new[k]) > 0; k--) {
-            TMPROC t = tm_new[k]; tm_new[k] = tm_new[k - 1]; tm_new[k - 1] = t;
-        }
+    tm_sort_list(tm_new, n);
     memcpy(tmv, tm_new, n * sizeof(TMPROC));
     ntmv = n;
     for (i = 0; i < n && tmv[i].pid != tm_sel; i++) ;
@@ -6350,17 +6381,57 @@ static void tm_rtext(short right, short y, const char *t, short c)
     s_text(right - text_width(t), y, t, c, 0);
 }
 
-/* a column heading from x1 to x2, its text in the middle */
-static void tm_head(short x1, short x2, const char *t)
+/* the left edges of the column headings, and the right edge of the last */
+static void tm_cols(short *e)
+{
+    short x0 = tm_list_r.g_x + 2;
+    e[0] = tm_list_r.g_x;
+    e[1] = x0 + TM_X_PID - 34;
+    e[2] = x0 + TM_X_PID + 6;
+    e[3] = x0 + TM_X_CPU + 6;
+    e[4] = x0 + TM_X_MEM + 6;
+    e[5] = x0 + TM_X_DISK + 6;
+    e[6] = tm_list_r.g_x + tm_list_r.g_w;
+}
+
+/* a column heading from x1 to x2, its text in the middle; the sorted
+ * column has an arrow: up ascending, down descending */
+static void tm_head(short x1, short x2, const char *t, int sorted)
 {
     GRECT r;
+    short tw, tx, p[6], ay;
     r.g_x = x1; r.g_y = tm_list_r.g_y - TM_HEAD; r.g_w = x2 - x1; r.g_h = TM_HEAD;
     fill(r.g_x + 1, r.g_y + 1, r.g_w - 2, r.g_h - 2, C_LWHITE);
     bevel(&r, 0);
     cur_font = &font_small;
+    tw = text_width(t);
+    tx = x1 + (r.g_w - tw - (sorted ? 9 : 0)) / 2;
     /* font_draw centres capitals on an hchar line */
-    s_text(x1 + (r.g_w - text_width(t)) / 2, r.g_y + (TM_HEAD - hchar) / 2, t, C_BLACK, 0);
+    s_text(tx, r.g_y + (TM_HEAD - hchar) / 2, t, C_BLACK, 0);
+    if (sorted) {
+        short ax = tx + tw + 6;
+        ay = r.g_y + TM_HEAD / 2;
+        vsf_color(vh, pen(C_BLACK));
+        if (tm_desc) { p[0] = ax - 3; p[1] = ay - 1; p[2] = ax + 3; p[3] = ay - 1; p[4] = ax; p[5] = ay + 2; }
+        else         { p[0] = ax - 3; p[1] = ay + 2; p[2] = ax + 3; p[3] = ay + 2; p[4] = ax; p[5] = ay - 1; }
+        v_fillarea(vh, 3, p);
+    }
     cur_font = &font_normal;
+}
+
+/* sort by column c: the same column again reverses it; numbers start with
+ * the biggest */
+static void tm_set_sort(short c)
+{
+    short i;
+    if (c == tm_sort) tm_desc = !tm_desc;
+    else { tm_sort = c; tm_desc = c >= TS_CPU; }
+    tm_sort_list(tmv, ntmv);
+    for (i = 0; i < ntmv && tmv[i].pid != tm_sel; i++) ;
+    if (i < ntmv) {                          /* keep the selection in view */
+        if (i < tm_top) tm_top = i;
+        if (i >= tm_top + TM_ROWS) tm_top = i - TM_ROWS + 1;
+    }
 }
 
 static void tm_draw_list(void)
@@ -6378,12 +6449,12 @@ static void tm_draw_list(void)
     }
     unsigned long fr = st.have_mem ? st.mem_free : st.largest;
 
-    tm_head(r.g_x, x0 + TM_X_PID - 34, "Process");
-    tm_head(x0 + TM_X_PID - 34, x0 + TM_X_PID + 6, "PID");
-    tm_head(x0 + TM_X_PID + 6, x0 + TM_X_CPU + 6, "CPU");
-    tm_head(x0 + TM_X_CPU + 6, x0 + TM_X_MEM + 6, "Memory");
-    tm_head(x0 + TM_X_MEM + 6, x0 + TM_X_DISK + 6, "Disk");
-    tm_head(x0 + TM_X_DISK + 6, r.g_x + r.g_w, "Network");
+    {
+        static const char *const head[TS_N] = { "Process", "PID", "CPU", "Memory", "Disk", "Network" };
+        short e[TS_N + 1], c;
+        tm_cols(e);
+        for (c = 0; c < TS_N; c++) tm_head(e[c], e[c + 1], head[c], c == tm_sort);
+    }
 
     frame(r.g_x, r.g_y, r.g_w, r.g_h, C_BLACK);
     fill(r.g_x + 1, r.g_y + 1, r.g_w - 2, r.g_h - 2, C_WHITE);
@@ -6605,6 +6676,19 @@ static void tm_button(short b)
 static void tm_click(short mx, short my)
 {
     short b, mb, ks;
+    if (my >= tm_list_r.g_y - TM_HEAD && my < tm_list_r.g_y &&
+        mx >= tm_list_r.g_x && mx < tm_list_r.g_x + tm_list_r.g_w) {   /* a heading */
+        short e[TS_N + 1], c;
+        tm_cols(e);
+        for (c = 0; c < TS_N; c++)
+            if (mx >= e[c] && mx < e[c + 1]) {
+                tm_set_sort(c);
+                tm_refresh();
+                break;
+            }
+        do graf_mkstate(&mx, &my, &mb, &ks); while (mb & 1);
+        return;
+    }
     if (in_rect(mx, my, &tm_list_r)) {
         if (mx >= tm_list_r.g_x + tm_list_r.g_w - 2 - S_SBW)
             tm_top = sb_click(&tm_list_r, TM_ROWS, my, ntmv, tm_top);
@@ -6646,10 +6730,19 @@ static void tm_key(short kr)
  * band with the leaf and the name, what GoMiNT is, how to use it and
  * which optional patches are installed, and an OK button.
  * ==================================================================== */
-#define AB_W     340                     /* work area width */
-#define AB_BAND  72                      /* the green band at the top */
+#define AB_W     372                     /* work area width */
+#define AB_BAND  64                      /* the green band at the top */
 #define AB_M     12                      /* margin */
-#define AB_NUSE  10                      /* lines of the usage guide */
+#define AB_NUSE  5                       /* entries of the usage guide */
+
+/* How to use: a name in the normal font, one or two lines in the small */
+static const struct { const char *name, *l1, *l2; } ab_use[AB_NUSE] = {
+    { NULL,              "Opens the Start menu.",            NULL },
+    { "Task button",     "Brings a program to the front;",   "click it again to hide it." },
+    { "Right-click it",  "Hide, Quit, Kill or Do not show.", NULL },
+    { "Right-click bar", "Also on the Start button: hide",   "automatically, Task Manager, Settings." },
+    { "Tray",            "Drive, CPU, memory and network:",  "click one for details, the clock for the date." },
+};
 
 static short abwin = -1;
 static GRECT abwork, ab_ok;
@@ -6680,7 +6773,9 @@ static void ab_measure(void)
     for (i = 0; i < 3; i++) if (!ab_patch(i)) miss++;
     ab_y_text = AB_BAND + 10;
     ab_y_use = ab_y_text + 2 * hchar + ab_lh() + 14;
-    ab_h_use = sh / 2 + 6 + AB_NUSE * ab_lh() + 6;
+    ab_h_use = sh / 2 + 6 + 6;
+    for (i = 0; i < AB_NUSE; i++)
+        ab_h_use += hchar + 2 + (ab_use[i].l2 ? ab_lh() : 0);
     ab_y_pat = ab_y_use + ab_h_use + 14;
     ab_h_pat = sh / 2 + 6 + 3 * ab_ph() + miss * ab_lh() + 6;
     ab_y_ok = ab_y_pat + ab_h_pat + 10;
@@ -6814,25 +6909,26 @@ static void ab_draw_all(void)
 
     /* how to use it */
     ab_group(x + AB_M, y + ab_y_use, w - 2 * AB_M, ab_h_use, "How to use");
-    cur_font = &font_small;
     ty = y + ab_y_use + sh / 2 + 6;
-    for (i = 0; i < AB_NUSE; i++) {
-        static const char *const use[AB_NUSE] = {
-            NULL,
-            "Task button: bring a program to the front;",
-            "  click it again to hide it.",
-            "Right-click a task button: hide, quit, kill,",
-            "  or do not show it on the bar.",
-            NULL,
-            "  hide automatically, Task Manager, quit.",
-            "Tray: drive, CPU, memory and network;",
-            "  click one for details. Clock: the date.",
-            "Change everything in GoMiNT Settings.",
-        };
-        const char *t = use[i];
-        if (i == 0) { snprintf(b, sizeof b, "%.15s button: open the Start menu.", opt_label); t = b; }
-        if (i == 5) { snprintf(b, sizeof b, "Right-click %.15s or the empty bar:", opt_label); t = b; }
-        s_text(x + AB_M + 10, ty + i * lh + (lh - hchar) / 2, t, C_BLACK, 0);
+    {
+        short nx = x + AB_M + 10, dx, nw = 0, c;
+        char lab[24];
+        snprintf(lab, sizeof lab, "%.15s button", opt_label);
+        cur_font = &font_normal;
+        for (i = 0; i < AB_NUSE; i++) {
+            short tw = text_width(ab_use[i].name ? ab_use[i].name : lab);
+            if (tw > nw) nw = tw;
+        }
+        dx = nx + nw + 10;
+        for (i = 0; i < AB_NUSE; i++) {
+            c = ty + (hchar + 2) / 2;            /* the centre of the first line */
+            cur_font = &font_normal;
+            s_text(nx, c - hchar / 2, ab_use[i].name ? ab_use[i].name : lab, C_BLACK, 0);
+            cur_font = &font_small;
+            s_text(dx, c - hchar / 2, ab_use[i].l1, C_BLACK, 0);
+            if (ab_use[i].l2) s_text(dx, c + ab_lh() - hchar / 2, ab_use[i].l2, C_BLACK, 0);
+            ty += hchar + 2 + (ab_use[i].l2 ? ab_lh() : 0);
+        }
     }
 
     /* the optional patches */
@@ -7261,6 +7357,13 @@ int main(void)
                     settings_open();
                 } else if (c == 'T') {                 /* run C:\gomint\set.txt */
                     settings_test();
+                } else if (c == 'P') {                 /* the Start menu, first submenu open */
+                    shot_sub = 0;
+                    shot_close = 200;
+                    start_menu();
+                    shot_close = 0;
+                } else if (c == 'O') {                 /* Task Manager: sort by the next column */
+                    if (tmwin >= 0) { tm_set_sort((tm_sort + 1) % TS_N); tm_refresh(); }
                 } else if (c == 's') {                 /* the Start menu */
                     shot_close = 200;
                     start_menu();

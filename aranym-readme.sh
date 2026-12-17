@@ -40,6 +40,7 @@ shot bar
 convert "$OUT/bar.png" -crop 380x22+0+458 +repage -scale 300% "$OUT/bar-left-3x.png"
 convert "$OUT/bar.png" -crop 170x22+470+458 +repage -scale 300% "$OUT/bar-right-3x.png"
 printf s > "$C/gomint/open.txt"; sleep 2; shot start-menu; sleep 4
+printf P > "$C/gomint/open.txt"; sleep 2; shot start-menu-programs; sleep 4
 printf 2 > "$C/gomint/open.txt"; sleep 2.5; shot tray-memory; sleep 4
 printf 1 > "$C/gomint/open.txt"; sleep 2.5; shot tray-cpu; sleep 4
 printf L > "$C/gomint/open.txt"; sleep 2.5; shot documents; sleep 4
