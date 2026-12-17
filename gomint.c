@@ -6321,6 +6321,58 @@ static void tm_sort_list(TMPROC *v, short n)
         }
 }
 
+/* what is known about each process between samples: its stat file, kept
+ * open (re-reading an open file costs a third of opening it again), and
+ * whether it is a GEM program.  At most TM_KEEP files stay open; the
+ * others are opened each time. */
+#define TM_KEEP 40
+typedef struct { short pid, app, seen; long fd; char name[16]; } TMKNOWN;
+static TMKNOWN tmk[TM_MAX];
+static short ntmk, tmk_open, tm_ticks;
+
+static TMKNOWN *tm_known(short pid)
+{
+    short i;
+    for (i = 0; i < ntmk; i++) if (tmk[i].pid == pid) return &tmk[i];
+    if (ntmk >= TM_MAX) return NULL;
+    memset(&tmk[ntmk], 0, sizeof tmk[ntmk]);
+    tmk[ntmk].pid = pid; tmk[ntmk].app = -2; tmk[ntmk].fd = -1;
+    if (tmk_open < TM_KEEP) {
+        char path[32];
+        snprintf(path, sizeof path, "u:\\kern\\%d\\stat", pid);
+        if ((tmk[ntmk].fd = Fopen(path, 0)) >= 0) tmk_open++;
+        else tmk[ntmk].fd = -1;
+    }
+    return &tmk[ntmk++];
+}
+
+static void tm_forget(TMKNOWN *k)
+{
+    if (k->fd >= 0) { Fclose((short)k->fd); tmk_open--; }
+    *k = tmk[--ntmk];
+}
+
+static void tm_forget_all(void)
+{
+    while (ntmk) tm_forget(&tmk[ntmk - 1]);
+}
+
+/* a process's stat line, from its kept file if it has one */
+static long tm_read_stat(TMKNOWN *k, char *buf, long size)
+{
+    char name[24];
+    if (k && k->fd >= 0) {
+        long n;
+        Fseek(0, (short)k->fd, 0);
+        n = Fread((short)k->fd, size - 1, buf);
+        if (n > 0) { buf[n] = 0; return n; }
+        Fclose((short)k->fd); tmk_open--;      /* gone, or not readable again */
+        k->fd = -1;
+    }
+    snprintf(name, sizeof name, "%d\\stat", k ? k->pid : 0);
+    return read_kern(name, buf, size);
+}
+
 static void tm_sample(void)
 {
     unsigned long d;
@@ -6333,21 +6385,44 @@ static void tm_sample(void)
 
     if (dp) {
         while ((de = readdir(dp)) != NULL && n < TM_MAX) {
+            TMKNOWN *kp;
             if (!isdigit((unsigned char)de->d_name[0])) continue;
-            snprintf(name, sizeof name, "%.8s\\stat", de->d_name);
-            if (read_kern(name, buf, sizeof buf) > 0 && tm_parse(buf, &tm_new[n])) {
+            kp = tm_known((short)atoi(de->d_name));
+            if (tm_read_stat(kp, buf, sizeof buf) > 0 && tm_parse(buf, &tm_new[n])) {
                 TMPROC *t = &tm_new[n++];
                 unsigned long r, w, rx, tx;
-                snprintf(name, sizeof name, "%.8s\\io", de->d_name);
-                t->has_io = read_kern(name, buf, sizeof buf) > 0 &&
-                            kv(buf, "read_bytes", &r) && kv(buf, "write_bytes", &w) &&
-                            kv(buf, "net_rx_bytes", &rx) && kv(buf, "net_tx_bytes", &tx);
+                if (kp) {
+                    kp->seen = 1;
+                    if (strcmp(kp->name, t->name)) {    /* new, or the pid reused */
+                        strcpy(kp->name, t->name);
+                        kp->app = -2;
+                    }
+                    /* a program becomes a GEM one after it starts: ask again
+                     * every few seconds while it is not */
+                    if (kp->app == -2 || (kp->app < 0 && tm_ticks % 4 == 0)) {
+                        kp->app = t->pid > 0 ? appl_find((const char *)(0xFFFF0000UL | (unsigned short)t->pid)) : -1;
+                        if (kp->app < 0) kp->app = -1;
+                    }
+                    t->app = kp->app;
+                } else t->app = -1;
+                t->has_io = 0;
+                if (have_procio()) {
+                    snprintf(name, sizeof name, "%.8s\\io", de->d_name);
+                    t->has_io = read_kern(name, buf, sizeof buf) > 0 &&
+                                kv(buf, "read_bytes", &r) && kv(buf, "write_bytes", &w) &&
+                                kv(buf, "net_rx_bytes", &rx) && kv(buf, "net_tx_bytes", &tx);
+                }
                 t->disk = t->has_io ? r + w : 0;
                 t->net = t->has_io ? rx + tx : 0;
             }
         }
         closedir(dp);
     }
+    for (i = ntmk - 1; i >= 0; i--) {        /* processes that ended */
+        if (!tmk[i].seen) tm_forget(&tmk[i]);
+        else tmk[i].seen = 0;
+    }
+    tm_ticks++;
     gettimeofday(&tv, NULL);
     now = tv.tv_sec * 1000L + tv.tv_usec / 1000;
     span = ntmv ? now - tm_when : 0;
@@ -6369,8 +6444,6 @@ static void tm_sample(void)
                 }
                 break;
             }
-        t->app = t->pid > 0 ? appl_find((const char *)(0xFFFF0000UL | (unsigned short)t->pid)) : -1;
-        if (t->app < 0) t->app = -1;
     }
     tm_sort_list(tm_new, n);
     memcpy(tmv, tm_new, n * sizeof(TMPROC));
@@ -6494,20 +6567,25 @@ static void tm_set_sort(short c)
 
 /* what a row or the status line shows, as text: a tick redraws only the
  * ones whose text changed */
-static char tm_shown[TM_ROWS][80], tm_shown_status[120];
+static char tm_shown[TM_ROWS][40], tm_shown_cell[TM_ROWS][4][16], tm_shown_status[120];
 
-static void tm_row_key(short i, char *k, size_t n)
+/* a row's fixed part (selection, icon, name, pid) and its four numbers */
+static int tm_row_texts(short i, char *k, size_t n, char cell[4][16])
 {
     const TMPROC *t;
-    char c[12], m[16], d[16], e[16];
-    if (tm_top + i >= ntmv) { *k = 0; return; }
+    short c;
+    if (tm_top + i >= ntmv) {
+        *k = 0;
+        for (c = 0; c < 4; c++) cell[c][0] = 0;
+        return 0;
+    }
     t = &tmv[tm_top + i];
-    if (t->pct >= 0) snprintf(c, sizeof c, "%d%%", t->pct); else strcpy(c, "-");
-    tm_fmt_mem(m, sizeof m, t->kb);
-    if (t->has_io) { tm_fmt_rate(d, sizeof d, t->dps); tm_fmt_rate(e, sizeof e, t->nps); }
-    else { strcpy(d, "N/A"); strcpy(e, "N/A"); }
-    snprintf(k, n, "%c%c%.15s|%d|%s|%s|%s|%s", t->pid == tm_sel ? 'S' : '-',
-             t->app >= 0 ? 'A' : '-', t->name, t->pid, c, m, d, e);
+    snprintf(k, n, "%c%c%.15s|%d", t->pid == tm_sel ? 'S' : '-', t->app >= 0 ? 'A' : '-', t->name, t->pid);
+    if (t->pct >= 0) snprintf(cell[0], 16, "%d%%", t->pct); else strcpy(cell[0], "-");
+    tm_fmt_mem(cell[1], 16, t->kb);
+    if (t->has_io) { tm_fmt_rate(cell[2], 16, t->dps); tm_fmt_rate(cell[3], 16, t->nps); }
+    else { strcpy(cell[2], "N/A"); strcpy(cell[3], "N/A"); }
+    return 1;
 }
 
 static void tm_row_rect(short i, GRECT *g)
@@ -6518,15 +6596,18 @@ static void tm_row_rect(short i, GRECT *g)
     g->g_h = S_ROW;
 }
 
+/* the right edges of the four number columns, from the row's left */
+static const short tm_num_x[4] = { TM_X_CPU, TM_X_MEM, TM_X_DISK, TM_X_NET };
+
 static void tm_draw_row(short i)
 {
     GRECT g;
     const TMPROC *t;
     char b[32];
     int hi;
-    short fg, ty, x0;
+    short fg, ty, x0, c;
     tm_row_rect(i, &g);
-    tm_row_key(i, tm_shown[i], sizeof tm_shown[i]);
+    tm_row_texts(i, tm_shown[i], sizeof tm_shown[i], tm_shown_cell[i]);
     if (tm_top + i >= ntmv) { fill(g.g_x, g.g_y, g.g_w, g.g_h, C_WHITE); return; }
     t = &tmv[tm_top + i];
     hi = t->pid == tm_sel;
@@ -6539,15 +6620,33 @@ static void tm_draw_row(short i)
     gtext_fit(x0 + TM_X_NAME, ty, t->name, TM_X_PID - 38 - TM_X_NAME, fg, 0);
     snprintf(b, sizeof b, "%d", t->pid);
     tm_rtext(x0 + TM_X_PID, ty, b, fg);
-    if (t->pct >= 0) snprintf(b, sizeof b, "%d%%", t->pct);
-    else strcpy(b, "-");
-    tm_rtext(x0 + TM_X_CPU, ty, b, fg);
-    tm_fmt_mem(b, sizeof b, t->kb);
-    tm_rtext(x0 + TM_X_MEM, ty, b, fg);
-    if (t->has_io) tm_fmt_rate(b, sizeof b, t->dps); else strcpy(b, "N/A");
-    tm_rtext(x0 + TM_X_DISK, ty, b, fg);
-    if (t->has_io) tm_fmt_rate(b, sizeof b, t->nps); else strcpy(b, "N/A");
-    tm_rtext(x0 + TM_X_NET, ty, b, fg);
+    for (c = 0; c < 4; c++) tm_rtext(x0 + tm_num_x[c], ty, tm_shown_cell[i][c], fg);
+}
+
+/* one number cell of a row: from the previous column's right edge */
+static void tm_cell_rect(short i, short c, GRECT *g)
+{
+    GRECT r;
+    short left = c ? tm_num_x[c - 1] : TM_X_PID;
+    tm_row_rect(i, &r);
+    g->g_x = r.g_x + left + 2;
+    g->g_y = r.g_y;
+    g->g_w = tm_num_x[c] - left;
+    g->g_h = r.g_h;
+}
+
+static short tm_cell_row, tm_cell_col;
+static void tm_draw_cell(void)
+{
+    GRECT g;
+    short i = tm_cell_row, c = tm_cell_col, hi;
+    if (tm_top + i >= ntmv) return;
+    hi = tmv[tm_top + i].pid == tm_sel;
+    tm_cell_rect(i, c, &g);
+    fill(g.g_x, g.g_y, g.g_w, g.g_h, hi ? C_BLUE : C_WHITE);
+    cur_font = &font_normal;
+    tm_rtext(tm_list_r.g_x + 2 + tm_num_x[c], g.g_y + (S_ROW - hchar) / 2, tm_shown_cell[i][c],
+             hi ? C_WHITE : C_BLACK);
 }
 
 static void tm_status_text(char *line, size_t n)
@@ -6698,6 +6797,7 @@ static void tm_close(void)
     wind_close(tmwin);
     wind_delete(tmwin);
     tmwin = -1;
+    tm_forget_all();
 }
 
 static void tm_open(void)
@@ -6738,22 +6838,32 @@ static void tm_draw_row_now(void) { tm_draw_row(tm_row_now); }
 
 static void tm_tick(void)
 {
-    short n = ntmv, sel = tm_sel, top = tm_top, i;
-    char k[80], line[120];
+    short n = ntmv, sel = tm_sel, top = tm_top, i, c;
+    char k[40], cell[4][16], line[120];
 #ifdef SHOTS
     long c0 = vdi_calls;
+    struct timeval ta, tb;
+    gettimeofday(&ta, NULL);
 #endif
     tm_sample();
     if (ntmv != n || tm_sel != sel || tm_top != top) tm_refresh();
     else {
         GRECT g;
         for (i = 0; i < TM_ROWS; i++) {
-            tm_row_key(i, k, sizeof k);
-            if (strcmp(k, tm_shown[i])) {
+            tm_row_texts(i, k, sizeof k, cell);
+            if (strcmp(k, tm_shown[i])) {          /* another process: the row */
                 tm_row_now = i;
                 tm_row_rect(i, &g);
                 tm_redraw_area(&g, tm_draw_row_now);
+                continue;
             }
+            for (c = 0; c < 4; c++)                /* else only changed numbers */
+                if (strcmp(cell[c], tm_shown_cell[i][c])) {
+                    strcpy(tm_shown_cell[i][c], cell[c]);
+                    tm_cell_row = i; tm_cell_col = c;
+                    tm_cell_rect(i, c, &g);
+                    tm_redraw_area(&g, tm_draw_cell);
+                }
         }
         tm_status_text(line, sizeof line);
         if (strcmp(line, tm_shown_status)) tm_redraw_area(&tm_status_r, tm_draw_status);
@@ -6762,8 +6872,10 @@ static void tm_tick(void)
     {
         static short logged;
         FILE *lf;
-        if (logged < 8 && (lf = fopen("c:\\gomint\\launch.log", "a")) != NULL) {
-            fprintf(lf, "tm tick: %ld text blits\n", vdi_calls - c0);
+        gettimeofday(&tb, NULL);
+        if (logged < 20 && (lf = fopen("c:\\gomint\\launch.log", "a")) != NULL) {
+            fprintf(lf, "tm tick: %ld text blits, %ld ms\n", vdi_calls - c0,
+                    (tb.tv_sec - ta.tv_sec) * 1000L + (tb.tv_usec - ta.tv_usec) / 1000);
             fclose(lf);
             logged++;
         }
@@ -7507,6 +7619,70 @@ int main(void)
                     shot_close = 200;
                     start_menu();
                     shot_close = 0;
+                } else if (c == 'Q' && tmwin >= 0) {   /* Task Manager: time each part, 20 times */
+                    struct timeval a, b;
+                    char buf[600], nm[24];
+                    long t[8], fds[TM_MAX];
+                    char fresh[3][200];
+                    short k, i, row = 0;
+                    FILE *lf;
+                    for (k = 0; k < ntmv; k++) {          /* stat files kept open */
+                        snprintf(nm, sizeof nm, "u:\\kern\\%d\\stat", tmv[k].pid);
+                        fds[k] = Fopen(nm, 0);
+                    }
+                    {   /* does a kept file give fresh numbers? own stat, busy, again */
+                        long me = -1, n;
+                        for (k = 0; k < ntmv; k++) if (tmv[k].pid == Pgetpid()) me = fds[k];
+                        if (me >= 0) {
+                            struct timeval s0, s1;
+                            Fseek(0, (short)me, 0); n = Fread((short)me, 199, fresh[0]); fresh[0][n > 0 ? n : 0] = 0;
+                            gettimeofday(&s0, NULL);
+                            do gettimeofday(&s1, NULL); while ((s1.tv_sec - s0.tv_sec) * 1000L + (s1.tv_usec - s0.tv_usec) / 1000 < 400);
+                            Fseek(0, (short)me, 0); n = Fread((short)me, 199, fresh[1]); fresh[1][n > 0 ? n : 0] = 0;
+                            snprintf(nm, sizeof nm, "%d\\stat", Pgetpid());
+                            read_kern(nm, fresh[2], 200);
+                        } else strcpy(fresh[0], "no own fd"), fresh[1][0] = fresh[2][0] = 0;
+                    }
+                    for (k = 0; k < 8; k++) {
+                        gettimeofday(&a, NULL);
+                        for (i = 0; i < 20; i++) {
+                            short j;
+                            if (k == 0) {                  /* the process list */
+                                DIR *dp = opendir("u:\\kern");
+                                struct dirent *de;
+                                if (dp) { while ((de = readdir(dp)) != NULL) ; closedir(dp); }
+                            } else if (k == 1 || k == 2) { /* stat, io files */
+                                for (j = 0; j < ntmv; j++) {
+                                    snprintf(nm, sizeof nm, "%d\\%s", tmv[j].pid, k == 1 ? "stat" : "io");
+                                    read_kern(nm, buf, sizeof buf);
+                                }
+                            } else if (k == 3) {           /* appl_find */
+                                for (j = 0; j < ntmv; j++)
+                                    appl_find((const char *)(0xFFFF0000UL | (unsigned short)tmv[j].pid));
+                            } else if (k == 4) {           /* the whole window */
+                                tm_refresh();
+                            } else if (k == 7) {           /* a whole tick */
+                                tm_tick();
+                            } else if (k == 6) {           /* kept stat files */
+                                for (j = 0; j < ntmv; j++)
+                                    if (fds[j] >= 0) { Fseek(0, (short)fds[j], 0); Fread((short)fds[j], sizeof buf - 1, buf); }
+                            } else {                       /* one row */
+                                GRECT g;
+                                tm_row_now = row;
+                                tm_row_rect(row, &g);
+                                tm_redraw_area(&g, tm_draw_row_now);
+                            }
+                        }
+                        gettimeofday(&b, NULL);
+                        t[k] = (b.tv_sec - a.tv_sec) * 1000L + (b.tv_usec - a.tv_usec) / 1000;
+                    }
+                    if ((lf = fopen("c:\\gomint\\launch.log", "a")) != NULL) {
+                        fprintf(lf, "tm parts, ms per 20, %d processes: list %ld, stat %ld, io %ld, "
+                                "appl_find %ld, window %ld, row %ld, kept stat %ld, tick %ld\n", ntmv, t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7]);
+                        fprintf(lf, "kept before: %.80s\nkept after:  %.80s\nfresh open:  %.80s\n", fresh[0], fresh[1], fresh[2]);
+                        fclose(lf);
+                    }
+                    for (k = 0; k < ntmv; k++) if (fds[k] >= 0) Fclose((short)fds[k]);
                 } else if (c == 'O') {                 /* Task Manager: sort by the next column */
                     if (tmwin >= 0) { tm_set_sort((tm_sort + 1) % TS_N); tm_refresh(); }
                 } else if (c == 's') {                 /* the Start menu */
