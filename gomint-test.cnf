@@ -21,6 +21,9 @@ item = -
 item = Hide Others  | #hideothers
 item = Show All     | #showall
 item = -
+item = Task Manager...    | #taskman
+item = About GoMiNT...    | #about
+item = GoMiNT Settings... | #settings
 item = Shut Down... | #shutdown
 [Programs]
 item = Dialogs      | C:\TEST\DIALOGS.PRG
