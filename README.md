@@ -339,10 +339,12 @@ A task button's icon is chosen in this order:
 
 `quick =` and `appicon =` lines can name icons from the files too.
 
-`GMICONS.RSC` is GoMiNT's standard icon set: 95 colour icons for common
+`GMICONS.RSC` is GoMiNT's standard icon set: 96 colour icons for common
 Atari programs, plus a few for drives, folders and the like, each in 256
 and 16 colours and mono. `icons/proof/gmicons.png` shows them all with
 their names; `icons/rsc.py FILE.RSC` lists any resource file's icons.
+Icons drawn for GoMiNT itself are PNGs in `icons/own/` (now Twenty20's
+glasses); `icons/build_icons.py` adds them to the set.
 `icons/nvdi-pal.txt` is the VDI palette read from XaAES with
 `test/paldump.c`.
 

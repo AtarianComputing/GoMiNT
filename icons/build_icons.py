@@ -5,6 +5,8 @@ The icons are picked from icon collections that are not part of this
 repository: put the resource files in src/ (see LOCAL below) to rebuild.
   HAND     hand-made 16x16 minis, taken as they are
   BIG      48x48 icons made into clean 16x16 ones by minify.py
+  OWN      icons drawn for GoMiNT: own/NAME.png, 16x16 with a transparent
+           background, in colours of the NVDI palette
 Each icon is written with a 256-colour, a 16-colour and a mono version.
     python3 build_icons.py
 writes GMICONS.RSC and proof/gmicons.png.
@@ -65,6 +67,26 @@ BIG = [
     ('USB STICK',   'object', ['USB']),
 ]
 
+# drawn here: own/NAME.png
+OWN = [
+    'TWENTY20',      # Twenty20, the backup program: glasses, for 20/20 hindsight
+]
+
+
+def own_icon(name):
+    from PIL import Image
+    img = Image.open('own/%s.png' % name).convert('RGBA')
+    assert img.size == (16, 16), name
+    pens = [[0] * 16 for _ in range(16)]
+    mask = [[0] * 16 for _ in range(16)]
+    for y in range(16):
+        for x in range(16):
+            r, g, b, a = img.getpixel((x, y))
+            if a >= 128:
+                pens[y][x] = T.nearest((r, g, b), range(256))
+                mask[y][x] = 1
+    return pens, mask
+
 
 def pad16(pens, mask):
     """centre a 16 x h icon in 16 x 16"""
@@ -124,6 +146,9 @@ def collect():
         pens, mask = minify.minify(big[old], kind)
         for n in names:
             icons.append(dict(name=n, pens=pens, mask=mask, src='big'))
+    for n in OWN:
+        pens, mask = own_icon(n)
+        icons.append(dict(name=n, pens=pens, mask=mask, src='own'))
     seen = set()
     for i in icons:
         assert i['name'].upper() not in seen, 'two icons named ' + i['name']
