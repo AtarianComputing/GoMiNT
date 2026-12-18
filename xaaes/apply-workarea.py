@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """XaAES change for GoMiNT: a program can set the desktop work area.
 
   wind_set(0, WF_WORKXYWH, x, y, w, h)    the desktop work area becomes that

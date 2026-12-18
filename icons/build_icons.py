@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Build GMICONS.RSC, GoMiNT's standard 16x16 icon set.
 
 The icons are picked from icon collections that are not part of this

@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Boot ARAnyM with a test build of GoMiNT (make DEFS="-DGOMAC_COPY -DSHOTS")
 # and screenshot each tray panel (drive, memory, network, CPU).  Restores xaaes.cnf on exit.   aranym-tray.sh [boot-seconds]
 set -euo pipefail

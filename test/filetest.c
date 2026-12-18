@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
  * filetest - steady file traffic for the Task Manager's Disk and Network
  * columns: writes a file and reads it back, KB/s each way.

@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Boot ARAnyM with a test build of GoMiNT (make DEFS="-DGOMAC_COPY -DSHOTS")
 # and test the GoMiNT tab of the settings window: change the Start button
 # text and the clock, save (GoMiNT restarts itself to use them), then opt in

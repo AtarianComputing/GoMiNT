@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Boot ARAnyM with a test build of GoMiNT (make DEFS="-DGOMAC_COPY -DSHOTS"),
 # click the Shell quick launch icon (C:\gomint\open.txt = "c") twice and
 # type a command into the shell.  Restores xaaes.cnf on exit.

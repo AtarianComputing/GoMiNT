@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Clean 16x16 versions of 48x48 colour icons.
 
 A straight 3:1 shrink turns the frame of an icon into a grey smear and its

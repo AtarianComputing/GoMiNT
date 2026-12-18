@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Boot ARAnyM with a test build of GoMiNT (make DEFS="-DGOMAC_COPY -DSHOTS")
 # and test the Documents list:
 #   1. DHSTTEST.PRG (quick item "f") sends DHST_ADD for LETTER.TXT, then

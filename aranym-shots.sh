@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Boot ARAnyM with GoMiNT and take screenshots of the bar and its menus.
 #   aranym-shots.sh [boot-seconds]
 set -euo pipefail

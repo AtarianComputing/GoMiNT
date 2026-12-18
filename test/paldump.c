@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* PALDUMP.PRG - write the VDI's 256 pen colours (vq_color, 0..1000) to
  * C:\GOMINT\PAL.TXT, one "pen r g b" line each.  Test tool. */
 #include <gem.h>

@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Boot ARAnyM with a test build of GoMiNT (make DEFS="-DGOMAC_COPY -DSHOTS")
 # and test the MiNT and XaAES pages of the settings window: change options
 # through C:\gomint\set.txt commands, show the edit dialog, save, and print

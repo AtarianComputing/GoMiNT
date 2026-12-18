@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Boot ARAnyM with a test build of GoMiNT (make DEFS="-DGOMAC_COPY -DSHOTS")
 # and take the screenshots in docs/img used by README.md: the bar, the Start
 # menu, a tray panel and every tab of the settings window.  Restores

@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Build GoMiNT in WSL with the atari-workbench mintelf toolchain (68020-68060).
 #   wsl-build.sh            private build (GoMac pixel copies), ~/gomint/gomint.app
 #   wsl-build.sh test       private build with the ARAnyM test hooks (-DSHOTS),

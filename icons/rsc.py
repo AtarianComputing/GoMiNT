@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Read GEM resource files (.RSC) and pull out their icons.
 
 Handles G_ICON (mono ICONBLK) and G_CICON (colour icons from the extended

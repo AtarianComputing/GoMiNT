@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Icon helpers: decode RSC colour icons to VDI pens, render proof sheets.
 
 Colour icon data holds hardware colour register numbers, not VDI pens.

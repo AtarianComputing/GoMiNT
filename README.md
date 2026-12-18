@@ -24,7 +24,8 @@ MiNT and XaAES as well.
 - [Optional patches](#optional-patches),
   [Kernel patch](#kernel-patch-for-cpu-load-and-disk-activity),
   [Shut Down](#shut-down-and-restart), [Fonts](#fonts)
-- [Building and testing](#building-and-testing), [Releases](#releases)
+- [Building and testing](#building-and-testing), [Releases](#releases),
+  [Licence](#licence)
 
 ## Installation
 
@@ -554,3 +555,21 @@ Builds are published as GitHub releases of this repository: tag a version
 `wsl-build.sh raven` names after `GOMINT_VERSION`:
 `gh release create v0.9.2 dist/gomint-0.9.2.zip`. `dist/` is not part of
 the tree.
+
+## Licence
+
+GoMiNT is free software under the GNU General Public License, version 3 or
+later. See [LICENSE](LICENSE).
+
+The licence covers GoMiNT's own work. It does not cover these files, which
+come from elsewhere and keep their own terms:
+
+| Files | What they are |
+|-------|---------------|
+| `gomac_copy.h` | The "Start" bitmap and clock font, copied from ACTION GoMac (Power On Software). Used only by builds with `-DGOMAC_COPY`; `make DEFS=` leaves them out. |
+| `test-fonts/JIBO09.FNT`, `test-fonts/JINN08.FNT` | GEM fonts from the jinnee desktop. |
+| `icons/GMICONS.RSC` | Icons picked from other Atari icon collections (see `icons/build_icons.py`). |
+| `cnf/ref/` | FreeMiNT and XaAES sources and examples, kept for reference: GPL-2 or later, by their authors. |
+
+The kernel and XaAES patch scripts (`kernel/`, `xaaes/`) are GoMiNT's own,
+but the changes they make to FreeMiNT come under FreeMiNT's licence.

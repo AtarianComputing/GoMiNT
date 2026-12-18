@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Boot ARAnyM with a test build of GoMiNT (make DEFS="-DGOMAC_COPY -DSHOTS"),
 # trigger Shut Down (h) or Restart (r) through C:\gomint\open.txt and report
 # what the machine did.  Restores xaaes.cnf on exit.   aranym-shutdown.sh h|r [boot-seconds]

@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Build XaAES (68020-68060) in the WSL workbench tree and install it on the
 # ARAnyM boot setup, keeping the original as xaaes.km.orig.
 #   build-xaaes.sh            build and install

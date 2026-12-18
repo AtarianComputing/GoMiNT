@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Boot ARAnyM with a test build of GoMiNT (make DEFS="-DGOMAC_COPY -DSHOTS")
 # and icons/GMICONS.RSC: task and quick launch icons from the resource file,
 # the Start menu banner and the memory panel.  Restores xaaes.cnf on exit.

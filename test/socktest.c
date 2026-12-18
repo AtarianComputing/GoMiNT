@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* socktest: pushes data through a Unix-domain socket pair for a while, so
  * the Task Manager's Network column has something to show without a
  * network.  Half the traffic goes through write()/read() (Fwrite/Fread on

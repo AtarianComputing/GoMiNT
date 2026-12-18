@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Build the ARAnyM FreeMiNT kernel (mintara.prg) in the WSL workbench tree and
 # install it on the ARAnyM boot setup.
 set -euo pipefail

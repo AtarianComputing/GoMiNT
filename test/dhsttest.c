@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
  * DHSTTEST.PRG - test client for GoMiNT's Documents list (test builds only).
  *

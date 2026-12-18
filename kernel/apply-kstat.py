@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Kernel change for GoMiNT's tray meters (FreeMiNT sys/):
   - /kern/stat mixed units (process times in ms, jiffies in 5 ms) and
     had no real idle time.  Now usr/sys are the times of every process but

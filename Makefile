@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # GoMiNT.  Targets 68020-68060 (Falcon, TT, Raven, ARAnyM).
 #   make                       default build: "Start" bitmap and clock font (gomac_copy.h)
 #   make DEFS=                 release build: own art and VDI text only

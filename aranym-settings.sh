@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Boot ARAnyM with a test build of GoMiNT (make DEFS="-DGOMAC_COPY -DSHOTS")
 # and test the settings window: open it ("S"), edit the Start menu through
 # C:\gomint\set.txt commands ("T"), show the rename dialog, save, and print

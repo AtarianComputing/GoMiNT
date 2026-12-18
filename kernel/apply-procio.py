@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Kernel change for GoMiNT's Task Manager (FreeMiNT sys/): bytes each
 process read and wrote, so the Task Manager can show disk and network use
 per process.
