@@ -550,7 +550,7 @@ All three are offered to FreeMiNT as pull requests: the kernel counters as
 ## Releases
 
 Builds are published as GitHub releases of this repository: tag a version
-(`git tag v0.9.1 && git push origin v0.9.1`), then attach the zip that
+(`git tag v0.9.2 && git push origin v0.9.2`), then attach the zip that
 `wsl-build.sh raven` names after `GOMINT_VERSION`:
-`gh release create v0.9.1 dist/gomint-0.9.1.zip`. `dist/` is not part of
+`gh release create v0.9.2 dist/gomint-0.9.2.zip`. `dist/` is not part of
 the tree.

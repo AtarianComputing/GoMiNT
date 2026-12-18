@@ -195,7 +195,7 @@ static const char *const builtin_appicons[][2] = {  /* used when nothing else ma
 };
 static char  opt_banner[24] = "GoMiNT";
 static char  opt_noshow[256];             /* programs without a task button: A;B */
-#define GOMINT_VERSION "0.9.1"
+#define GOMINT_VERSION "0.9.2"
 static char  opt_manage[80];              /* config pages GoMiNT may edit */
 
 static short start_down, shutdown_mode = -1;
