@@ -142,7 +142,8 @@ typedef struct {
 typedef struct {
     short id, type, hidden;
     short icon;                         /* art index for the task button */
-    char  name[NAME_LEN];
+    char  name[NAME_LEN];               /* AES name (appl_find, Do not show) */
+    char  label[LABEL_LEN];             /* shown: the menu_register name */
 } TASK;
 
 /* ---- state ----------------------------------------------------------- */
@@ -333,25 +334,67 @@ static MLIST *find_group(const char *name, int create)
 /* ======================================================================
  * configuration
  * ==================================================================== */
+/* a file named in any case: on a case-sensitive filesystem (ext2, the
+ * RAM disk u:\ram) the zip's GOMINT.CNF isn't found as gomint.cnf.  When
+ * path doesn't exist, look in its folder for the name in another case and
+ * put the real name into path.  Returns 1 if the file exists. */
+static int ci_resolve(char *path, size_t len)
+{
+    struct stat sb;
+    char dir[256];
+    const char *base = base_name(path);
+    size_t dl = (size_t)(base - path);
+    DIR *dp;
+    struct dirent *de;
+    int found = 0;
+
+    if (stat(path, &sb) == 0) return 1;
+    if (!*base || dl >= sizeof dir) return 0;
+    memcpy(dir, path, dl);
+    dir[dl] = 0;
+    if ((dp = opendir(dl ? dir : ".")) == NULL) return 0;
+    while ((de = readdir(dp)) != NULL)
+        if (!strcasecmp(de->d_name, base) && dl + strlen(de->d_name) < len) {
+            strcpy(path + dl, de->d_name);
+            found = 1;
+            break;
+        }
+    closedir(dp);
+    return found;
+}
+
+static char self_dir[256];                   /* folder GOMINT.APP was started from */
+
 static FILE *open_cfg(char *dir, size_t dlen)
 {
-    static const char *tries[] = { ".", "$HOME/.", "$HOME/", "u:/etc/", NULL };
-    char buf[256];
+    /* "@" is the folder GOMINT.APP was started from */
+    static const char *tries[] = { ".", "@", "$HOME/.", "$HOME/", "u:/etc/", NULL };
+    char buf[256], self[256], tail[128];
     const char *home = getenv("HOME");
     static const char *names[] = { CFG_NAME, CFG_OLD };
     FILE *f;
     int i, k;
+
+    self[0] = 0;
+    if (shel_read(self, tail) && self[0] && (self[1] == ':' || self[0] == '/' || self[0] == '\\'))
+        *(char *)base_name(self) = 0;
+    else
+        self[0] = 0;
+    strcpy(self_dir, self);
 
     for (i = 0; tries[i]; i++) for (k = 0; k < 2; k++) {
         const char *nm = names[k];
         if (!strncmp(tries[i], "$HOME", 5)) {
             if (!home) continue;
             snprintf(buf, sizeof buf, "%s%s%s", home, tries[i] + 5, nm);
+        } else if (!strcmp(tries[i], "@")) {
+            if (!self[0]) continue;
+            snprintf(buf, sizeof buf, "%s%s", self, nm);
         } else if (!strcmp(tries[i], "."))
             snprintf(buf, sizeof buf, "%s", nm);
         else
             snprintf(buf, sizeof buf, "%s%s", tries[i], nm);
-        if ((f = fopen(buf, "r")) != NULL) {
+        if (ci_resolve(buf, sizeof buf) && (f = fopen(buf, "r")) != NULL) {
             strncpy(cfg_path, buf, sizeof cfg_path - 1);
             strncpy(dir, buf, dlen - 1);
             dir[dlen - 1] = 0;
@@ -537,12 +580,21 @@ static void load_config(void)
             else if (!strcasecmp(key, "quick"))    add_quick(val);
         }
         fclose(f);
+    } else if (self_dir[0]) {
+        /* no gomint.cnf anywhere: GoMiNT's own folder, where the first
+         * save (Do not show, settings) creates one */
+        strncpy(dir, self_dir, sizeof dir - 1);
+        dir[sizeof dir - 1] = 0;
+        strncpy(cfg_dir, self_dir, sizeof cfg_dir - 1);
+        snprintf(cfg_path, sizeof cfg_path, "%s%s", self_dir, CFG_NAME);
     } else
         dir[0] = 0;
 
     if (!start_list.n) default_start_menu();
     snprintf(rec_file, sizeof rec_file, "%s%s", dir, REC_NAME);
     snprintf(doc_file, sizeof doc_file, "%s%s", dir, DOC_NAME);
+    ci_resolve(rec_file, sizeof rec_file);   /* GOMINT.REC from a FAT drive */
+    ci_resolve(doc_file, sizeof doc_file);
 }
 
 /* ---- recent items ------------------------------------------------------
@@ -865,6 +917,30 @@ static short task_icon(short id, short type, const char *aes_name)
 static int scanned_once;
 static int cp_inlist(const char *list, const char *word);
 
+/* the name a program registered with menu_register ("TosWin2" rather than
+ * TOSWIN2): XaAES's appl_search with a negative pid.  Other AESes don't
+ * know that call, so the reply only counts if it names the same process;
+ * otherwise, or for a program that never registered one, the AES name. */
+static void task_label(short id, const char *name, char *label)
+{
+    char buf[80];
+    short type = 0, rid = -1;
+    const char *s = buf;
+    memset(buf, 0, sizeof buf);
+    if (id > 0 && appl_search(-id, buf, &type, &rid) && rid == id) {
+        buf[sizeof buf - 1] = 0;
+        while (*s == ' ') s++;
+    } else
+        s = "";
+    if (!*s) s = name;
+    strncpy(label, s, LABEL_LEN - 1);
+    label[LABEL_LEN - 1] = 0;
+    {   /* trailing blanks */
+        size_t l = strlen(label);
+        while (l && label[l - 1] == ' ') label[--l] = 0;
+    }
+}
+
 static int scan_tasks(void)
 {
     TASK  nt[MAX_TASKS];
@@ -892,9 +968,15 @@ static int scan_tasks(void)
             nt[n].icon = -1;
             for (k = 0; k < ntasks; k++)
                 if (tasks[k].id == id && !strcmp(tasks[k].name, nt[n].name)) {
-                    nt[n].icon = tasks[k].icon; break;
+                    nt[n].icon = tasks[k].icon;
+                    strcpy(nt[n].label, tasks[k].label);
+                    /* no nice name yet: menu_register may come later */
+                    if (!strcmp(nt[n].label, nt[n].name))
+                        task_label(id, nt[n].name, nt[n].label);
+                    break;
                 }
             if (nt[n].icon < 0) {            /* new since the last scan */
+                task_label(id, nt[n].name, nt[n].label);
                 nt[n].icon = task_icon(id, type, nt[n].name);
                 if (scanned_once) task_docs(id);
             }
@@ -1111,8 +1193,9 @@ static void font_find(GFONT *f, const char *name)
     if (!*name) return;
     if (strchr(name, ':') || strchr(name, '\\') || strchr(name, '/')) { font_load(f, name); return; }
     snprintf(p, sizeof p, "%s%s", cfg_dir, name);
-    if (font_load(f, p)) return;
+    if (ci_resolve(p, sizeof p) && font_load(f, p)) return;
     snprintf(p, sizeof p, "c:\\gemsys\\%s", name);
+    ci_resolve(p, sizeof p);
     font_load(f, p);
 }
 
@@ -2540,9 +2623,11 @@ static void uicons_init(void)
         if (strchr(name, ':') || strchr(name, '\\') || strchr(name, '/')) uicons_load(name);
         else {
             snprintf(p, sizeof p, "%s%s", cfg_dir, name);
+            ci_resolve(p, sizeof p);
             uicons_load(p);
             if (nuicons == before) {
                 snprintf(p, sizeof p, "c:\\gemsys\\%s", name);
+                ci_resolve(p, sizeof p);
                 uicons_load(p);
             }
         }
@@ -2796,15 +2881,35 @@ static void layout(void)
         x2 += tslot_w[i] + TRAY_STEP - 16;
     }
 
-    /* task buttons fill what is left, up to the tray's groove */
+    /* task buttons fill what is left, up to the tray's groove: all as wide
+     * as TASK_MAXW while they fit; when they don't, each is held to what
+     * its name needs (icon, text, edges), so only the long names are cut,
+     * at the widest cap that still fits everything */
     avail = (r_tray.g_x - 4 - 4) - x;
-    each = ntasks ? (avail + TASK_GAP) / ntasks : 0;
-    if (each > TASK_MAXW + TASK_GAP) each = TASK_MAXW + TASK_GAP;
-    for (i = 0; i < ntasks; i++) {
-        r_task[i].g_x = x + i * each;
-        r_task[i].g_y = by + BTN_Y;
-        r_task[i].g_w = each - TASK_GAP;
-        r_task[i].g_h = BTN_H;
+    if (ntasks) {
+        short need[MAX_TASKS], cap = 0, lo = 24, hi = TASK_MAXW;
+        for (i = 0; i < ntasks; i++) {
+            need[i] = 3 + 18 + text_width(tasks[i].label) + 4 + 1;
+            if (need[i] > TASK_MAXW) need[i] = TASK_MAXW;
+        }
+        if (ntasks * (TASK_MAXW + TASK_GAP) - TASK_GAP > avail) {
+            while (lo <= hi) {               /* widest cap that fits */
+                short c = (lo + hi) / 2, tot = -TASK_GAP;
+                for (i = 0; i < ntasks; i++) tot += (need[i] < c ? need[i] : c) + TASK_GAP;
+                if (tot <= avail) { cap = c; lo = c + 1; } else hi = c - 1;
+            }
+        } else
+            cap = TASK_MAXW;
+        each = (avail + TASK_GAP) / ntasks;  /* nothing fits: equal shares */
+        for (i = 0; i < ntasks; i++) {
+            short w = cap ? (cap == TASK_MAXW ? TASK_MAXW : (need[i] < cap ? need[i] : cap))
+                          : each - TASK_GAP;
+            r_task[i].g_x = x;
+            r_task[i].g_y = by + BTN_Y;
+            r_task[i].g_w = w;
+            r_task[i].g_h = BTN_H;
+            x += w + TASK_GAP;
+        }
     }
 }
 
@@ -2894,7 +2999,7 @@ static void draw_task(short i)
         draw_art(tasks[i].icon >= 0 ? tasks[i].icon : icon_find("app"), tx, r->g_y + 1 + o);
         tx += 18;
     }
-    gtext_fit(tx, r->g_y + (r->g_h - hchar) / 2 + o, tasks[i].name,
+    gtext_fit(tx, r->g_y + (r->g_h - hchar) / 2 + o, tasks[i].label,
               r->g_x + r->g_w - 4 - tx,
               tasks[i].hidden ? C_LBLACK : C_BLACK, 0);
 }
@@ -3200,7 +3305,7 @@ static void kill_app(short id)
     long pid = appl_find((const char *)(0xFFFE0000UL | (unsigned short)id));
     char a[120];
     if (pid <= 1 || pid == Pgetpid() || Pkill((short)pid, SIGKILL) < 0) {
-        snprintf(a, sizeof a, "[3][GoMiNT could not stop|%s.][ OK ]", i >= 0 ? tasks[i].name : "it");
+        snprintf(a, sizeof a, "[3][GoMiNT could not stop|%.24s.][ OK ]", i >= 0 ? tasks[i].label : "it");
         form_alert(1, a);
     }
 }
@@ -3875,6 +3980,11 @@ static void cp_read_file(CPAGE *p)
         if ((e = strchr(c, ';')) != NULL) *e++ = 0;
         if (cp_expand(trim(c), path, sizeof path) && (f = fopen(path, "rb")) != NULL) break;
     }
+    if (!f && p->self && *cfg_path) {        /* no gomint.cnf yet: saving makes one */
+        snprintf(p->path, sizeof p->path, "%s", cfg_path);
+        p->found = 1;
+        return;
+    }
     if (!f) return;
     snprintf(p->path, sizeof p->path, "%s", path);
     p->found = 1;
@@ -3933,6 +4043,7 @@ static void cp_load_all(void)
         DIR *dp;
         struct dirent *de;
         snprintf(dir, sizeof dir, "%s%s", cfg_dir, dirs[d]);
+        ci_resolve(dir, sizeof dir);
         if ((dp = opendir(dir)) == NULL) continue;
         while ((de = readdir(dp)) != NULL && n < CP_MAX) {
             size_t l = strlen(de->d_name);
@@ -4054,9 +4165,9 @@ static int cfg_write_keys(const char *const *keys, const char *const *vals, shor
     b = (char *)base_name(tmp); strcpy(b, "gomint.tmp");
     snprintf(bak, sizeof bak, "%s", cfg_path);
     b = (char *)base_name(bak); strcpy(b, "gomint.bak");
-    if ((in = fopen(cfg_path, "r")) == NULL) return 0;
-    if ((out = fopen(tmp, "w")) == NULL) { fclose(in); return 0; }
-    while (fgets(line, sizeof line, in)) {
+    in = fopen(cfg_path, "r");               /* none yet: a new file */
+    if ((out = fopen(tmp, "w")) == NULL) { if (in) fclose(in); return 0; }
+    while (in && fgets(line, sizeof line, in)) {
         char key[16], *t = line, *eq;
         int hit = -1;
         while (*t == ' ' || *t == '\t') t++;
@@ -4085,8 +4196,9 @@ static int cfg_write_keys(const char *const *keys, const char *const *vals, shor
         fputs(line, out);
     }
     for (i = 0; i < n; i++) if (!k[i].done) fprintf(out, "%s = %s\n", k[i].key, k[i].val);
+    if (fclose(out) != 0) { if (in) fclose(in); remove(tmp); return 0; }
+    if (!in) return rename(tmp, cfg_path) == 0;
     fclose(in);
-    if (fclose(out) != 0) { remove(tmp); return 0; }
     if (keep_bak) remove(cfg_path);
     else { remove(bak); rename(cfg_path, bak); }
     if (rename(tmp, cfg_path) != 0) { if (!keep_bak) rename(bak, cfg_path); return 0; }
@@ -4883,19 +4995,50 @@ static void sb_draw(const GRECT *lr, short vis, short n, short top)
 
 static void s_draw_sb(short n, short top) { sb_draw(&s_list_r, s_vis, n, top); }
 
-/* a scroll bar click: the new top row */
-static short sb_click(const GRECT *lr, short s_vis, short my, short n, short top)
+/* a press in a scroll bar, followed until the button comes up: the arrows
+ * step a line and repeat while held, the thumb drags, the track pages
+ * toward the mouse (stopping when the thumb reaches it).  *top changes;
+ * refresh() redraws after each change. */
+static void sb_track(const GRECT *lr, short vis, short n, short *top, short my,
+                     void (*refresh)(void))
 {
     short sy = lr->g_y + 2, sh = lr->g_h - 4;
-    if (my < sy + S_SBW) top--;
-    else if (my >= sy + sh - S_SBW) top++;
-    else top += my < sy + sh / 2 ? -s_vis + 1 : s_vis - 1;
-    if (top > n - s_vis) top = n - s_vis;
-    if (top < 0) top = 0;
-    return top;
-}
+    short track = sh - 2 * S_SBW - 2, t0 = sy + S_SBW + 1;
+    short th, max = n - vis, mx, mb, ks, grab = -1, dir = 0, first = 1;
 
-static short s_sb_click(short my, short n, short top) { return sb_click(&s_list_r, s_vis, my, n, top); }
+    if (max <= 0) {                           /* nothing to scroll */
+        do graf_mkstate(&mx, &my, &mb, &ks); while (mb & 1);
+        return;
+    }
+    th = track * vis / n;
+    if (th < 8) th = 8;
+    if (my < sy + S_SBW) dir = -1;
+    else if (my >= sy + sh - S_SBW) dir = 1;
+    else {
+        short ty = t0 + (track - th) * *top / max;
+        if (my >= ty && my < ty + th) grab = my - ty;   /* on the thumb */
+    }
+    for (;;) {
+        short old = *top;
+        if (grab >= 0) {
+            long pos = my - grab - t0;
+            if (track > th) *top = (short)((pos * max + (track - th) / 2) / (track - th));
+        } else if (dir) {
+            *top += dir;
+        } else {                              /* the track: a page at a time */
+            short ty = t0 + (track - th) * *top / max;
+            if (my < ty) *top -= vis - 1;
+            else if (my >= ty + th) *top += vis - 1;
+        }
+        if (*top > max) *top = max;
+        if (*top < 0) *top = 0;
+        if (*top != old) refresh();
+        evnt_timer(grab >= 0 ? 20 : first ? 300 : dir ? 50 : 120);
+        first = 0;
+        graf_mkstate(&mx, &my, &mb, &ks);
+        if (!(mb & 1)) break;
+    }
+}
 
 static void cp_draw_box(short x, short y, int on, int hi)
 {
@@ -5054,9 +5197,7 @@ static void cp_list_click(short mx, short my)
     short row, mb, ks;
     if (!p->found) return;
     if (mx >= sx) {
-        short old = p->top;
-        p->top = s_sb_click(my, ncrow, p->top);
-        if (p->top != old) s_refresh();
+        sb_track(&s_list_r, s_vis, ncrow, &p->top, my, s_refresh);
         return;
     }
     row = p->top + (my - sy) / S_ROW;
@@ -5508,7 +5649,8 @@ static int s_save(void)
     if (*cfg_path) snprintf(src, sizeof src, "%s", cfg_path);
     else snprintf(src, sizeof src, "%s%s", cfg_dir, CFG_NAME);
     snprintf(path, sizeof path, "%s", src);
-    b = (char *)base_name(path); strcpy(b, CFG_NAME);
+    b = (char *)base_name(path);
+    if (strcasecmp(b, CFG_NAME)) strcpy(b, CFG_NAME);   /* keep GOMINT.CNF's case */
     snprintf(tmp, sizeof tmp, "%s", path);
     b = (char *)base_name(tmp); strcpy(b, "gomint.tmp");
     snprintf(bak, sizeof bak, "%s", path);
@@ -5735,15 +5877,11 @@ static void s_button(short b)
 static void s_list_click(short mx, short my)
 {
     short sx = s_list_r.g_x + s_list_r.g_w - 2 - S_SBW, sy = s_list_r.g_y + 2;
-    short sh = s_list_r.g_h - 4, row, mb, ks;
+    short row, mb, ks;
 
     if (mx >= sx) {                          /* scroll bar */
-        short old = s_top;
-        if (my < sy + S_SBW) s_top--;
-        else if (my >= sy + sh - S_SBW) s_top++;
-        else s_top += my < sy + sh / 2 ? -s_vis + 1 : s_vis - 1;
+        sb_track(&s_list_r, s_vis, nsrows, &s_top, my, s_refresh);
         s_clamp_top();
-        if (s_top != old) s_refresh();
         return;
     }
     row = s_top + (my - sy) / S_ROW;
@@ -6055,12 +6193,12 @@ static void task_menu(short i)
     if (run_menu(&m, r_task[i].g_x, menu_y(scr_h), 0, &pick)) {
         if (pick.action == A_TQUIT) {
             char alert[120];
-            snprintf(alert, sizeof alert, "[2][Ask %s to quit?][Quit|Cancel]", tasks[i].name);
+            snprintf(alert, sizeof alert, "[2][Ask %.24s to quit?][Quit|Cancel]", tasks[i].label);
             if (form_alert(2, alert) == 1) do_item(&pick, id);
         } else if (pick.action == A_TKILL) {
             char alert[160];
-            snprintf(alert, sizeof alert, "[3][Kill %s now?|It cannot save its work.|"
-                     "Use this for a program|that does not respond.][Kill|Cancel]", tasks[i].name);
+            snprintf(alert, sizeof alert, "[3][Kill %.24s now?|It cannot save its work.|"
+                     "Use this for a program|that does not respond.][Kill|Cancel]", tasks[i].label);
             if (form_alert(2, alert) == 1) do_item(&pick, id);
         } else
             do_item(&pick, id);
@@ -6086,9 +6224,62 @@ static void clock_menu(void)
 }
 
 /* tray panels: live while open (see refresh_panel) */
+/* temperatures, in degrees C (0: no reading).  The 'Temp' cookie points
+ * at the sensor data: byte 0 is the Eiffel's (on the Raven: the board
+ * sensor).  On a Raven (a 'RAVN' cookie) the data goes on: byte 6 is the
+ * CPU core, 0 on boards without that sensor.  Without 'RAVN' only byte 0
+ * may be read.  The data needn't be in our memory, so it's read in
+ * supervisor mode. */
+static volatile unsigned char *temp_data;
+static volatile unsigned char temp_val[2];
+static int temp_raven;
+
+static long temp_peek(void)
+{
+    temp_val[0] = temp_data[0];
+    temp_val[1] = temp_raven ? temp_data[6] : 0;
+    return 0;
+}
+
+static int temp_read(short *board, short *core)
+{
+    long v = 0, r = 0;
+    *board = *core = 0;
+#ifdef SHOTS
+    {   /* test builds: C:\gomint\temp.txt "board core [R]" stands in for the sensors */
+        static unsigned char fake[8];
+        FILE *f = fopen("c:\\gomint\\temp.txt", "r");
+        if (f) {
+            int b = 0, c = 0; char rv = 0;
+            if (fscanf(f, "%d %d %c", &b, &c, &rv) >= 1) {
+                memset(fake, 0, sizeof fake);
+                fake[0] = (unsigned char)b; fake[6] = (unsigned char)c;
+                temp_data = fake; temp_raven = rv == 'R';
+                fclose(f);
+                goto peek;
+            }
+            fclose(f);
+        }
+    }
+#endif
+    if (Getcookie(0x54656D70L /* Temp */, &v) != C_FOUND || !v || (v & 0xff000000L) == 0xff000000L)
+        return 0;
+    temp_data = (volatile unsigned char *)v;
+    temp_raven = Getcookie(0x5241564EL /* RAVN */, &r) == C_FOUND;
+#ifdef SHOTS
+peek:
+#endif
+    temp_val[0] = temp_val[1] = 0;
+    Supexec(temp_peek);
+    *board = (signed char)temp_val[0];
+    *core = temp_raven ? (signed char)temp_val[1] : 0;
+    return 1;
+}
+
 static void cpu_panel(MLIST *m)
 {
     unsigned long u = st.uptime;
+    short tb, tc;
     ml_row(m, K_STAT, 0, "Processor: 68%s", cpu_txt);
     if (!st.have_idle) ml_row(m, K_STAT, 0, "Load: N/A (needs the kernel patch)");
     else if (st.load >= 0) ml_row(m, K_STAT, 0, "Load: %d%%", st.load);
@@ -6102,6 +6293,14 @@ static void cpu_panel(MLIST *m)
     ml_row(m, K_STAT, 0, "Load average: %s %s %s", st.avg[0], st.avg[1], st.avg[2]);
     ml_row(m, K_STAT, 0, "Processes: %d running of %d", st.running, st.nproc);
     ml_row(m, K_STAT, 0, "Up %lu:%02lu:%02lu", u / 3600, u / 60 % 60, u % 60);
+    if (temp_read(&tb, &tc) && (tb > 0 || tc > 0)) {
+        ml_sep(m);
+        if (!temp_raven) ml_row(m, K_STAT, 0, "Temperature: %d\xF8""C", tb);
+        else {
+            if (tb > 0) ml_row(m, K_STAT, 0, "Board temperature: %d\xF8""C", tb);
+            if (tc > 0) ml_row(m, K_STAT, 0, "CPU temperature: %d\xF8""C", tc);
+        }
+    }
 }
 
 static void mem_panel(MLIST *m)
@@ -7103,9 +7302,10 @@ static void tm_click(short mx, short my)
         return;
     }
     if (in_rect(mx, my, &tm_list_r)) {
-        if (mx >= tm_list_r.g_x + tm_list_r.g_w - 2 - S_SBW)
-            tm_top = sb_click(&tm_list_r, TM_ROWS, my, ntmv, tm_top);
-        else {
+        if (mx >= tm_list_r.g_x + tm_list_r.g_w - 2 - S_SBW) {
+            sb_track(&tm_list_r, TM_ROWS, ntmv, &tm_top, my, tm_refresh);
+            return;
+        } else {
             short row = (my - tm_list_r.g_y - 2) / S_ROW + tm_top;
             if (row >= 0 && row < ntmv) tm_sel = tmv[row].pid;
         }
@@ -7578,6 +7778,14 @@ int main(void)
         return 1;
     }
     load_config();
+#ifdef SHOTS
+    {   /* test builds: which configuration file was found */
+        FILE *lf = fopen("c:\\gomint\\launch.log", "a");
+        char cwd[256];
+        if (!getcwd(cwd, sizeof cwd)) strcpy(cwd, "?");
+        if (lf) { fprintf(lf, "config: '%s' dir '%s' self '%s' cwd '%s'\n", cfg_path, cfg_dir, self_dir, cwd); fclose(lf); }
+    }
+#endif
     {   /* where this copy runs from, for "run" lines in xaaes.cnf */
         char cmd[256], tail[128];
         cmd[0] = 0;

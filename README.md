@@ -57,8 +57,11 @@ patches](#optional-patches) only add features.
     drawn in the bar's font. The button grows to fit.
 - **Quick launch:** 16x16 icons, 18 px apart, from `quick =` lines. A click
   shows a short press, then launches.
-- **Task buttons:** one per running GEM app, with bevelled edges. The
-  front app is pressed in and hidden apps are greyed.
+- **Task buttons:** one per running GEM app, with bevelled edges, showing
+  the name the app registered (`TosWin2` rather than `TOSWIN2`). The
+  front app is pressed in and hidden apps are greyed. When the bar is
+  crowded, buttons with short names stay as wide as their name and only the
+  long names are cut.
   - Left click: bring the app to the front. Left-click the front app to
     hide it.
   - Right click: Bring to Front / Hide / Hide Others / Quit / Kill /
@@ -100,7 +103,9 @@ patches](#optional-patches) only add features.
   - **CPU:** the tag shows the CPU from the `_CPU` cookie. The panel shows
     the load as a figure and a bar, the 48-second history graph right under
     the bar and just as wide, user and system time, the load average,
-    processes and uptime.
+    processes and uptime. With an Eiffel or a Raven (the `Temp` cookie) it
+    also shows the temperature; on a Raven, the board and, where the board
+    has the sensor, the CPU core.
   - **Memory:** a bar showing RAM in use (red from 90%). The panel shows
     used and free memory, the largest free block, and ST-RAM and Fast RAM
     separately.
@@ -342,10 +347,13 @@ their names; `icons/rsc.py FILE.RSC` lists any resource file's icons.
 
 ## Configuration (`gomint.cnf`)
 
-GoMiNT looks for `gomint.cnf` in its own folder, `$HOME/.gomint.cnf`,
-`$HOME/gomint.cnf` and `u:\etc\`. An older `gomint.inf` in the same places
-is still read; the first save from the settings window writes `gomint.cnf`
-and keeps the old file as `gomint.bak`.
+GoMiNT looks for `gomint.cnf` in the current folder, the folder
+`GOMINT.APP` is in, `$HOME/.gomint.cnf`, `$HOME/gomint.cnf` and `u:\etc\`,
+in any case (`GOMINT.CNF` too, on case-sensitive drives). An older
+`gomint.inf` in the same places is still read; the first save from the
+settings window writes `gomint.cnf` and keeps the old file as `gomint.bak`.
+Without any of them, GoMiNT starts with a default Start menu and the first
+save creates `gomint.cnf` next to `GOMINT.APP`.
 
 ```
 label       = Go! | Start | GoMiNT | MiNT | any text   (Start button)
