@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Kernel change for GoMiNT's tray meters (FreeMiNT sys/):
-  - /kern/stat mixed units (process times in ms, jiffies in 5 ms) and
-    had no real idle time.  Now usr/sys are the times of every process but
-    pid 0, and idle is the time of pid 0 (the kernel's idle loop), all in
-    jiffies.  The 5 ms timer in arch/intr.S charges p->usrtime/systime
-    (despite their "XXX unused" comments; _usrtime/_systime stay 0).
+"""Kernel change for GoMiNT's drive activity (FreeMiNT sys/):
+  - The "cpu" line of /kern/stat is left exactly as it is: zTask and
+    procps depend on its values.  GoMiNT takes the CPU load from
+    /kern/uptime instead, which works on stock kernels.
   - New lines in /kern/stat, each "reads KB-read writes KB-written":
       disk  through the block cache's rwabs wrappers (FAT, ext2 on real disks)
       file  Fread/Fwrite on files of real drives, any filesystem (hostfs too)
@@ -135,7 +133,7 @@ sys_f_read (short fd, long count, void *buf)
 '''),
 ])
 
-# ---- kernget.c: real CPU times, idle, disk -----------------------------
+# ---- kernget.c: disk and file lines (the cpu line is unchanged) -------
 patch('sys/kernget.c', [
     ('''kern_get_stat (SIZEBUF **buffer, const struct proc *p)
 {
@@ -148,7 +146,7 @@ patch('sys/kernget.c', [
 	extern ulong file_stat_rreq, file_stat_wreq, file_stat_rbytes, file_stat_wbytes;
 	SIZEBUF *info;
 	ulong len = 200;
-	ulong all_systime = 0, all_usrtime = 0, all_nice = 0, idle;
+	ulong all_systime = 0, all_usrtime = 0, all_nice = 0;
 '''),
     ('''		if (p->pid)
 		{
@@ -171,19 +169,16 @@ patch('sys/kernget.c', [
 		}
 	}
 
-	/* pid 0 only runs when nothing else can: its time is idle time.
-	 * The 5 ms timer (arch/intr.S) adds 5 to curproc->usrtime or
-	 * ->systime, so these are ms; report jiffies (5 ms). */
-	idle = rootproc->systime + rootproc->usrtime;
+# define cpus 1L
 
 	info->len = ksprintf (info->buf, len,
 			      "cpu \\t%9lu %9lu %9lu %9lu\\n"
 			      "disk\\t%9lu %9lu %9lu %9lu\\n"
 			      "file\\t%9lu %9lu %9lu %9lu\\n",
-			      all_usrtime / 5,
+			      all_usrtime,
 			      all_nice,
-			      all_systime / 5,
-			      idle / 5,
+			      all_systime,
+			      jiffies * cpus - (all_usrtime + all_nice + all_systime),
 			      bio_stat_rreq, bio_stat_rkb,
 			      bio_stat_wreq, bio_stat_wkb,
 			      file_stat_rreq, file_stat_rbytes >> 10,

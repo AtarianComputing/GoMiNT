@@ -1552,8 +1552,12 @@ static short item_h(const MITEM *it)
 
 /* ======================================================================
  * system statistics, read from FreeMiNT's kernfs (u:\kern\...)
- *   stat     "cpu  usr nice sys idle" in 5 ms jiffies, and with the kernel
- *            patch in kernel/ also "disk" and "file": reads KB writes KB
+ *   uptime   "uptime idle" in seconds with milliseconds: the load is the
+ *            share of the time pid 0 (the idle loop) didn't get
+ *   stat     "cpu  usr nice sys idle": only the ratio of usr to sys is
+ *            used (milliseconds on stock kernels, jiffies on kernels with
+ *            the old CPU patch); with the kernel patch in kernel/ also
+ *            "disk" and "file": reads KB writes KB
  *   meminfo  MemTotal, MemFree, FastTotal, ... in kB
  *   loadavg  1, 5 and 15 minute load, running/total processes
  * and SIOCGIFSTATS packet counters for the network interfaces.
@@ -1562,7 +1566,9 @@ typedef struct { unsigned long rreq, rkb, wreq, wkb; } IOCNT;
 
 static struct {
     short have_stat;                 /* u:\kern\stat readable */
-    short have_idle;                 /* kernel reports real idle time */
+    short have_load;                 /* u:\kern\uptime has the idle time */
+    short have_disk;                 /* kernel patch: disk and file counters */
+    unsigned long up_ms, idle_ms;    /* from u:\kern\uptime, last second */
     short have_mem, net_n, net_sock;
     unsigned long cpu_now[4], cpu[4];        /* usr nice sys idle */
     short load, usr, sys;            /* percent over the last second */
@@ -1687,7 +1693,7 @@ static void sample_fast(void)
         st.have_stat = 1;
         line4(buf, "cpu", st.cpu_now);
         if (line4(buf, "disk", v)) {
-            st.have_idle = 1;
+            st.have_disk = 1;
             d.rreq = v[0]; d.rkb = v[1]; d.wreq = v[2]; d.wkb = v[3];
         }
         if (line4(buf, "file", v)) {
@@ -1708,14 +1714,30 @@ static void sample_slow(void)
     long du, ds, di, tot;
     short i;
 
+    /* user and system: their ratio only (a process that ended takes its
+     * time with it, so a delta can go negative) */
     du = (long)(st.cpu_now[0] - st.cpu[0]) + (long)(st.cpu_now[1] - st.cpu[1]);
     ds = (long)(st.cpu_now[2] - st.cpu[2]);
-    di = (long)(st.cpu_now[3] - st.cpu[3]);
     if (du < 0) du = 0;
     if (ds < 0) ds = 0;
-    if (di < 0) di = 0;
-    tot = du + ds + di;
     memcpy(st.cpu, st.cpu_now, sizeof st.cpu);
+
+    /* the load: 1 - idle time / time, both from u:\kern\uptime */
+    di = tot = -1;
+    if (read_kern("uptime", buf, sizeof buf) > 0) {
+        unsigned long us, uf, is, ifr;
+        if (sscanf(buf, "%lu.%lu %lu.%lu", &us, &uf, &is, &ifr) == 4) {
+            unsigned long up = us * 1000 + uf, idle = is * 1000 + ifr;
+            if (st.have_load && up > st.up_ms) {
+                tot = (long)(up - st.up_ms);
+                di = idle >= st.idle_ms ? (long)(idle - st.idle_ms) : 0;
+                if (di > tot) di = tot;
+            }
+            st.up_ms = up; st.idle_ms = idle;
+            st.have_load = 1;
+        }
+        st.uptime = strtoul(buf, NULL, 10);
+    }
 
     if (read_kern("loadavg", buf, sizeof buf) > 0 &&
         sscanf(buf, "%lu.%lu %lu.%lu %lu.%lu %hd/%hd", &a[0][0], &a[0][1], &a[1][0],
@@ -1725,10 +1747,16 @@ static void sample_slow(void)
     else
         strcpy(st.avg[0], "?");
 
-    if (st.have_idle && tot > 0) {
-        st.load = (short)((du + ds) * 100 / tot);
-        st.usr  = (short)(du * 100 / tot);
-        st.sys  = (short)(ds * 100 / tot);
+    if (st.have_load && tot > 0) {
+        st.load = (short)(((tot - di) * 100 + tot / 2) / tot);
+        if (du + ds > 0) {
+            st.usr = (short)((st.load * du + (du + ds) / 2) / (du + ds));
+            st.sys = st.load - st.usr;
+        } else {
+            st.usr = st.load; st.sys = 0;
+        }
+    } else if (st.have_load) {
+        /* the first second: no interval yet */
     } else if (st.avg[0][0] != '?') {
         /* old kernel: no idle time, use the 1 minute load average */
         long l = atol(st.avg[0]) * 100 + atol(strchr(st.avg[0], '.') + 1);
@@ -1744,9 +1772,6 @@ static void sample_slow(void)
             st.hist[HIST_N - 1] = st.load;
         }
     }
-
-    if (read_kern("uptime", buf, sizeof buf) > 0)
-        st.uptime = strtoul(buf, NULL, 10);
 
     st.largest = (unsigned long)Malloc(-1L) / 1024;
     st.have_mem = read_kern("meminfo", buf, sizeof buf) > 0 &&
@@ -6296,7 +6321,7 @@ static void cpu_panel(MLIST *m)
     unsigned long u = st.uptime;
     short tb, tc;
     ml_row(m, K_STAT, 0, "Processor: 68%s", cpu_txt);
-    if (!st.have_idle) ml_row(m, K_STAT, 0, "Load: N/A (needs the kernel patch)");
+    if (!st.have_load) ml_row(m, K_STAT, 0, "Load: N/A (no u:\\kern\\uptime)");
     else if (st.load >= 0) ml_row(m, K_STAT, 0, "Load: %d%%", st.load);
     else ml_row(m, K_STAT, 0, "Load: unknown");
     ml_row(m, K_METER, st.load, "%s", "");   /* now, then the last 48 s */
@@ -6355,7 +6380,7 @@ static void disk_panel(MLIST *m)
     char a[16], b[16];
     ml_add(m, "Drives", K_DRIVES, IC_DRIVE);
     ml_sep(m);
-    if (!st.have_idle) {
+    if (!st.have_disk) {
         ml_row(m, K_STAT, 0, "Activity: N/A, it needs GoMiNT's");
         ml_row(m, K_STAT, 0, "kernel patch (see README)");
         return;
@@ -7024,7 +7049,7 @@ static void tm_status_text(char *line, size_t n)
     char a[16];
     short busy = st.load, k;
     unsigned long fr = st.have_mem ? st.mem_free : st.largest;
-    if (!st.have_idle) {                     /* no idle time: add the processes up */
+    if (!st.have_load) {                     /* no idle time: add the processes up */
         busy = -1;
         for (k = 0; k < ntmv; k++)
             if (tmv[k].pct >= 0) busy = (busy < 0 ? 0 : busy) + tmv[k].pct;
@@ -7058,7 +7083,7 @@ static void tm_draw_list(void)
     short i, x0 = r.g_x + 2, w = r.g_w - 4 - S_SBW, y;
     char b[32];
     short busy = st.load;
-    if (!st.have_idle) {                     /* no idle time: add the processes up */
+    if (!st.have_load) {                     /* no idle time: add the processes up */
         short k;
         busy = -1;
         for (k = 0; k < ntmv; k++)
@@ -7383,14 +7408,14 @@ static short ab_ph(void) { return hchar + 2; }         /* patch line */
 
 static int ab_patch(short i)
 {
-    return i == 0 ? st.have_idle : i == 1 ? have_procio() : workarea_ok();
+    return i == 0 ? st.have_disk : i == 1 ? have_procio() : workarea_ok();
 }
 
 static const char *const ab_patch_name[3] = {
-    "Kernel CPU and disk counters", "Kernel per-process I/O", "XaAES work area"
+    "Kernel disk counters", "Kernel per-process I/O", "XaAES work area"
 };
 static const char *const ab_patch_miss[3] = {
-    "CPU load and drive activity: N/A",
+    "Drive activity: N/A",
     "Task Manager Disk and Network: N/A",
     "Full-size windows can cover the bar"
 };

@@ -390,14 +390,19 @@ icon of their own.
 All of GoMiNT's own art is in `gomint_art.h` as 16x16 pixel grids, using
 stock NVDI 256-colour pens (6x6x6 cube = `15 + 36r + 6g + b`).
 
-## Kernel patch for CPU load and disk activity
+## CPU load
 
-FreeMiNT's `u:\kern\stat` always reported zero CPU time: it read fields
-marked unused instead of the real `_usrtime` and `_systime`. It also has no
-I/O counters. `kernel/apply-kstat.py <freemint tree>` patches `sys/`:
+The CPU load needs no patch. GoMiNT reads `u:\kern\uptime`, whose second
+number is the time spent in pid 0, the kernel's idle loop: the load is the
+share of each second that pid 0 didn't get. The split between user and
+system time comes from the ratio of the two in `u:\kern\stat`.
 
-- `stat` reports real user, system and idle time. Idle is the time of
-  pid 0, the kernel's idle loop.
+## Kernel patches for disk activity
+
+FreeMiNT's `u:\kern\stat` has no I/O counters.
+`kernel/apply-kstat.py <freemint tree>` patches `sys/`, leaving the
+existing `cpu` line of `stat` exactly as it is (zTask and procps read it):
+
 - New `disk` line: reads and writes through the block cache (real disks).
 - New `file` line: Fread/Fwrite on files of real drives, on any filesystem
   including hostfs.
@@ -418,11 +423,10 @@ Network columns:
 `kernel/build-kernel.sh` builds `mintara.prg` in the WSL workbench and
 installs it into ARAnyM, keeping the original as `mintara.prg.orig`.
 
-Without `apply-kstat.py`, the CPU panel says the load is N/A and the tray
-meter shows the 1-minute load average; the drive panel says activity is
-N/A. Without `apply-procio.py`, the Task Manager's Disk and Network
-columns say N/A. Memory, the tray's network meter and the Task Manager's
-CPU column work on a stock kernel.
+Without `apply-kstat.py`, the drive panel says activity is N/A. Without
+`apply-procio.py`, the Task Manager's Disk and Network columns say N/A. The
+CPU load, memory, the tray's network meter and the Task Manager's CPU
+column work on a stock kernel.
 
 ## XaAES patch: the desktop work area
 
@@ -521,12 +525,9 @@ features; without one, GoMiNT says N/A where its numbers would be, and
 
 | Patch | Without it |
 |-------|------------|
-| Kernel CPU/disk counters (`kernel/apply-kstat.py`) | CPU load N/A (the tray meter shows the load average), drive activity N/A |
+| Kernel disk counters (`kernel/apply-kstat.py`) | drive activity N/A |
 | Kernel per-process I/O (`kernel/apply-procio.py`) | Task Manager Disk and Network N/A |
 | XaAES work area (`xaaes/apply-workarea.py`) | full-size windows can cover the bar |
-
-All three are offered to FreeMiNT as pull requests: the kernel counters as
-#473 and #474, the per-process I/O as #476 and the work area as #475.
 
 ## Requirements
 
