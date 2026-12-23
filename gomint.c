@@ -803,6 +803,42 @@ static void task_docs(short id)
 
 typedef struct { char *appname, *apppath, *docname, *docpath; } DHSTINFO;
 
+/* ---- other programs' memory ---------------------------------------------
+ * AV and DHST messages carry pointers into the sender's memory.  If the
+ * sender didn't make that memory global, reading it is a memory violation
+ * and MiNT would kill us, so ask first (Maccess, in MiNT since 1.16). */
+static int can_read(const void *p, long size)
+{
+    long e;
+    if (!p) return 0;
+    e = Maccess(p, size, 1);
+    return e == 0 || e == -32;              /* ENOSYS: no such call, no protection */
+}
+
+/* copy a string from another program; -1: may not read it, 0: too long, 1: ok */
+static int get_foreign(const char *src, char *dst, size_t n)
+{
+    size_t i, ok = 0;                        /* src[0..ok-1] may be read */
+    for (i = 0; i < n; i++) {
+        if (i >= ok) {
+            if (can_read(src + i, 64)) ok = i + 64;
+            else if (can_read(src + i, 1)) ok = i + 1;   /* near the end of its block */
+            else { dst[0] = 0; return -1; }
+        }
+        if (!(dst[i] = src[i])) return 1;
+    }
+    dst[0] = 0;
+    return 0;
+}
+
+/* memory other programs may read, for what we send them */
+static char *shared_alloc(long size)
+{
+    long p = Mxalloc(size, 0x22);            /* global, any RAM */
+    if (p == -32) p = (long)Malloc(size);    /* no Mxalloc: nothing is protected */
+    return p > 0 ? (char *)p : NULL;
+}
+
 static int dhst_mine;
 
 static int app_alive(short id)
@@ -834,15 +870,15 @@ static void dhst_exit(void)
 
 static void dhst_add(const short *msg)
 {
-    DHSTINFO *d = (DHSTINFO *)(((unsigned long)(unsigned short)msg[3] << 16) |
+    const DHSTINFO *d = (const DHSTINFO *)(((unsigned long)(unsigned short)msg[3] << 16) |
                                (unsigned short)msg[4]);
-    char doc[256], app[256];
+    char doc[256], app[256], raw[256];
     short ack[8];
     int ok = 0;
 
-    if (d && d->docpath && *d->docpath) {
-        tos_path(d->docpath, doc, sizeof doc);
-        if (d->apppath && *d->apppath) tos_path(d->apppath, app, sizeof app);
+    if (can_read(d, sizeof *d) && get_foreign(d->docpath, raw, sizeof raw) == 1 && *raw) {
+        tos_path(raw, doc, sizeof doc);
+        if (get_foreign(d->apppath, raw, sizeof raw) == 1) tos_path(raw, app, sizeof app);
         else app[0] = 0;
         add_doc(doc, *app ? app : NULL);
         ok = 1;
@@ -3163,7 +3199,6 @@ static void av_init(void)
     const char *names[] = { getenv("AVSERVER"), "DESKTOP", "THING", "JINNEE",
                             "GEMINI", "MAGXDESK", NULL };
     short i, msg[8];
-    long p;
 
     for (i = 0; i < (short)(sizeof names / sizeof *names) && av_id < 0; i++) {
         char n[9];
@@ -3176,10 +3211,7 @@ static void av_init(void)
     }
     if (av_id < 0) return;
 
-    p = Mxalloc(1024, 0x22);                 /* global, any RAM */
-    if (p <= 0) p = (long)Malloc(1024);
-    if (p <= 0) { av_id = -1; return; }
-    av_buf = (char *)p;
+    if (!(av_buf = shared_alloc(1024))) { av_id = -1; return; }
 
     strcpy(av_buf + 1000, "GOMINT  ");
     memset(msg, 0, sizeof msg);
@@ -3241,12 +3273,7 @@ static int va_start(short id, const char *args)
 {
     static char *buf;
     short msg[8];
-    if (!buf) {
-        long p = Mxalloc(DD_MAXARGS, 0x22);    /* global, any RAM */
-        if (p <= 0) p = (long)Malloc(DD_MAXARGS);
-        if (p <= 0) return 0;
-        buf = (char *)p;
-    }
+    if (!buf && !(buf = shared_alloc(DD_MAXARGS))) return 0;
     strncpy(buf, args, DD_MAXARGS - 1); buf[DD_MAXARGS - 1] = 0;
     memset(msg, 0, sizeof msg);
     msg[0] = VA_START; msg[1] = ap_id;
@@ -3512,15 +3539,25 @@ static void dd_receive(const short *msg)
     if (got) dd_deliver(what, i, dd_data);
 }
 
-/* the AV way: a command line in the desktop's memory, dropped at x,y */
-static void dd_av(const char *args, short x, short y)
+/* the AV way: a command line in program from's memory, dropped at x,y */
+static void dd_av(short from, const char *args, short x, short y)
 {
     short i;
-    int what = dd_target(x, y, &i);
+    int what = dd_target(x, y, &i), got;
     if (!what || !args) return;
-    if (strlen(args) >= sizeof dd_data) return;
-    strcpy(dd_data, args);
-    dd_deliver(what, i, dd_data);
+    got = get_foreign(args, dd_data, sizeof dd_data);
+    if (got == 1) dd_deliver(what, i, dd_data);
+    else if (got < 0) {
+        char label[LABEL_LEN], a[240];
+        short k;
+        strcpy(label, "A program");
+        for (k = 0; k < ntasks; k++)
+            if (tasks[k].id == from) strcpy(label, tasks[k].label);
+        snprintf(a, sizeof a, "[1][%.24s dropped files, but|GoMiNT may not read their names:|"
+                 "they are in protected memory.|Setting that program's Readable|"
+                 "flag can help.][ OK ]", label);
+        form_alert(1, a);
+    }
 }
 
 static void show_all(void)
@@ -8160,7 +8197,7 @@ int main(void)
                 const char *a = (const char *)(((long)msg[3] << 16) | (unsigned short)msg[4]);
                 short qx, qy, qb, qk, reply[8];
                 graf_mkstate(&qx, &qy, &qb, &qk);
-                dd_av(a, qx, qy);
+                dd_av(msg[1], a, qx, qy);
                 memset(reply, 0, sizeof reply);
                 reply[0] = AV_STARTED; reply[1] = ap_id;
                 reply[3] = msg[3]; reply[4] = msg[4];
@@ -8168,7 +8205,7 @@ int main(void)
                 break;
             }
             case VA_DRAGACCWIND:
-                dd_av((const char *)(((long)msg[6] << 16) | (unsigned short)msg[7]), msg[4], msg[5]);
+                dd_av(msg[1], (const char *)(((long)msg[6] << 16) | (unsigned short)msg[7]), msg[4], msg[5]);
                 break;
             }
         }

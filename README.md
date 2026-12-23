@@ -83,6 +83,11 @@ patches](#optional-patches) only add features.
     drop anywhere else on the bar is refused.
   - Tested with Thing and TeraDesk. Any desktop that uses the GEM drag &
     drop protocol (`AP_DRAGDROP`) should work; `VA_START` and `VA_DRAGACCWIND` are understood too.
+- **Memory protection:** GoMiNT runs in private memory. File names that
+  other programs send by address (`VA_START`, `VA_DRAGACCWIND`, DHST) are
+  read only if MiNT says they may be. If a drop can't be read, GoMiNT names
+  the program that sent it; setting that program's Readable flag
+  (`flags -R program.prg`) can help.
 - **The bar's own menu:** right-click the Start button or an empty part of
   the bar for Hide automatically (ticked while it's on, saved at once),
   Task Manager..., GoMiNT Settings..., About GoMiNT... and Quit GoMiNT.
