@@ -6361,9 +6361,19 @@ static void open_doc(const MITEM *it)
     }
     if (it->args && *it->args && Fattrib(it->args, 0, 0) >= 0) {
         MITEM t;
+        char q[520], *o = q;
+        const char *s = it->path;
+        int quote = strpbrk(s, " '") != NULL;
         memset(&t, 0, sizeof t);
-        t.kind = K_RUN; t.path = it->args; t.args = it->path;
-        launch(&t);                          /* adds both to their lists */
+        t.kind = K_RUN; t.path = it->args;
+        if (quote) *o++ = '\'';              /* a name with spaces, as in a drop */
+        for (; *s && o < q + sizeof q - 3; s++) {
+            if (*s == '\'') *o++ = '\'';
+            *o++ = *s;
+        }
+        if (quote) *o++ = '\'';
+        *o = 0;
+        launch_with(&t, q);                  /* adds both to their lists */
         return;
     }
     if (av_send(AV_STARTPROG, it->path, NULL)) add_doc(it->path, NULL);
