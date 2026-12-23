@@ -72,6 +72,17 @@ patches](#optional-patches) only add features.
       reacts.
     - **Do not show** takes the program off the bar for good (`noshow =`).
       Hidden programs on the GoMiNT tab gives it its button back.
+- **Drag and drop:** drop files from the desktop on the bar.
+  - On a program's quick launch icon: the program starts with the files, or
+    gets them if it's already running.
+  - On a task button: the files go to that program, which comes to the
+    front. The program has to understand `VA_START`, as most GEM programs
+    that open documents do.
+  - Names with spaces work: a program that has to be started gets them
+    through `ARGV`. Dropped documents are added to the Documents list. A
+    drop anywhere else on the bar is refused.
+  - It works with desktops that use the GEM drag & drop protocol
+    (`AP_DRAGDROP`); `VA_START` and `VA_DRAGACCWIND` are understood too.
 - **The bar's own menu:** right-click the Start button or an empty part of
   the bar for Hide automatically (ticked while it's on, saved at once),
   Task Manager..., GoMiNT Settings..., About GoMiNT... and Quit GoMiNT.

@@ -173,6 +173,7 @@ static short can_rotate;                /* VDI can draw 90 degree text */
 static TASK  tasks[MAX_TASKS];
 static short ntasks;
 static short active_id = -1;
+static short dd_flash = -1;              /* task button pressed by a drop */
 
 static MLIST start_list;
 static GROUP groups[MAX_GROUPS];
@@ -3029,7 +3030,7 @@ static void draw_start(void)
 static void draw_task(short i)
 {
     const GRECT *r = &r_task[i];
-    int down = tasks[i].id == active_id && !tasks[i].hidden;
+    int down = (tasks[i].id == active_id && !tasks[i].hidden) || i == dd_flash;
     short o = down ? 1 : 0, tx;
 
     if (r->g_w < 8) return;
@@ -3218,6 +3219,9 @@ static int av_send(short what, const char *path, const char *extra)
 #ifndef VA_START
 #define VA_START 0x4711
 #endif
+#define VA_DRAGACCWIND 0x4725
+#define AV_STARTED     0x4738
+#define DD_MAXARGS     8192                 /* dropped file names, quoted */
 
 /* the AES id of a running copy of program path, or -1 */
 static short running_id(const char *path)
@@ -3238,12 +3242,12 @@ static int va_start(short id, const char *args)
     static char *buf;
     short msg[8];
     if (!buf) {
-        long p = Mxalloc(256, 0x22);           /* global, any RAM */
-        if (p <= 0) p = (long)Malloc(256);
+        long p = Mxalloc(DD_MAXARGS, 0x22);    /* global, any RAM */
+        if (p <= 0) p = (long)Malloc(DD_MAXARGS);
         if (p <= 0) return 0;
         buf = (char *)p;
     }
-    strncpy(buf, args, 255); buf[255] = 0;
+    strncpy(buf, args, DD_MAXARGS - 1); buf[DD_MAXARGS - 1] = 0;
     memset(msg, 0, sizeof msg);
     msg[0] = VA_START; msg[1] = ap_id;
     msg[3] = (short)((long)buf >> 16);
@@ -3253,28 +3257,84 @@ static int va_start(short id, const char *args)
 
 static void bring_front(short id);
 
-static void launch(const MITEM *it)
+/* the next name on a dropped command line, without its quotes; 0: no more.
+ * Names with spaces are in single quotes, a quote inside is doubled. */
+static int dd_next(const char **pp, char *out, size_t n)
+{
+    const char *a = *pp;
+    size_t k = 0;
+    while (*a == ' ') a++;
+    if (!*a) return 0;
+    if (*a == '\'') {
+        for (a++; *a; a++) {
+            if (*a == '\'') { if (a[1] != '\'') { a++; break; } a++; }
+            if (k + 1 < n) out[k++] = *a;
+        }
+    } else
+        for (; *a && *a != ' '; a++) if (k + 1 < n) out[k++] = *a;
+    out[k] = 0;
+    *pp = a;
+    return 1;
+}
+
+/* remember dropped files under Documents; app: the program, if known */
+static void dd_docs(const char *args, const char *app)
+{
+    char name[256];
+    while (dd_next(&args, name, sizeof name))
+        if (doc_arg(name)) add_doc(name, app);
+}
+
+/* our environment plus ARGV, the MiNT way to pass names with spaces and
+ * long command lines: "ARGV=", then each argument, all 0-terminated.
+ * (XaAES can build one itself, but loses quoted names.) */
+static char *argv_env(const char *prog, const char *args)
+{
+    extern char **environ;
+    char **e, *env, *p;
+    size_t len = 6 + strlen(prog) + 1 + strlen(args) + 3;
+
+    for (e = environ; e && *e; e++) len += strlen(*e) + 1;
+    if (!(env = p = malloc(len))) return NULL;
+    for (e = environ; e && *e; e++)
+        if (strncmp(*e, "ARGV=", 5)) { strcpy(p, *e); p += strlen(p) + 1; }
+    strcpy(p, "ARGV="); p += 6;
+    strcpy(p, prog);    p += strlen(p) + 1;
+    while (dd_next(&args, p, env + len - p - 1)) p += strlen(p) + 1;
+    *p = 0;
+    return env;
+}
+
+/* drop: files dropped on the program's icon, in place of its own arguments */
+static void launch_with(const MITEM *it, const char *drop)
 {
     char tail[128], olddir[256], dir[256], *p;
     size_t len;
-    int   acc;
+    const char *args = drop ? drop : it->args;
+    char *env = NULL;
+    int   acc, ok;
     short id;
 
     /* already running: pass the arguments on (VA_START), or just bring it
      * to the front; a second copy of a GEM program is rarely wanted */
     if ((id = running_id(it->path)) >= 0) {
-        if (it->args && *it->args) va_start(id, it->args);
+        if (args && *args) va_start(id, args);
         bring_front(id);
         add_recent(it);
-        if (doc_arg(it->args)) add_doc(it->args, it->path);
+        if (drop) dd_docs(drop, it->path);
+        else if (doc_arg(it->args)) add_doc(it->args, it->path);
         return;
     }
 
-    len = it->args ? strlen(it->args) : 0;
-    if (len > 124) len = 124;
-    tail[0] = (char)len;
-    if (len) memcpy(tail + 1, it->args, len);
-    tail[len + 1] = 0;
+    len = args ? strlen(args) : 0;
+    if (drop && (len > 124 || strchr(drop, '\'')) && (env = argv_env(it->path, drop)) != NULL) {
+        tail[0] = 0x7f; tail[1] = 0;         /* "look in ARGV" */
+    } else {
+        if (len > 124) len = 124;
+        tail[0] = (char)len;
+        if (len) memcpy(tail + 1, args, len);
+        tail[len + 1] = 0;
+    }
 
     /* most GEM programs expect to start in their own folder */
     olddir[0] = 0;
@@ -3292,27 +3352,176 @@ static void launch(const MITEM *it)
         FILE *lf = fopen("c:\\gomint\\launch.log", "a");
         if (lf) {
             fprintf(lf, "path=%s args=%s cwd=%s attrib=%ld running=%d\n", it->path,
-                    it->args ? it->args : "", dir, (long)Fattrib(it->path, 0, 0),
+                    args ? args : "", dir, (long)Fattrib(it->path, 0, 0),
                     running_id(it->path));
             fclose(lf);
         }
     }
 #endif
-    if (!shel_write(acc ? SWM_LAUNCHACC : SWM_LAUNCH, 1, 0, it->path, tail)) {
+    if (env) {
+        SHELW sw;
+        memset(&sw, 0, sizeof sw);
+        sw.newcmd = it->path;
+        sw.env = env;
+        ok = shel_write((acc ? SWM_LAUNCHACC : SWM_LAUNCH) | SW_ENVIRON, 1, 0, (char *)&sw, tail);
+        free(env);
+    } else
+        ok = shel_write(acc ? SWM_LAUNCHACC : SWM_LAUNCH, 1, 0, it->path, tail);
+    if (!ok) {
         char alert[200];
         snprintf(alert, sizeof alert, "[3][GoMiNT could not start| %.30s][ OK ]",
                  base_name(it->path));
         form_alert(1, alert);
     } else {
         add_recent(it);
-        if (doc_arg(it->args)) add_doc(it->args, it->path);
+        if (drop) dd_docs(drop, it->path);
+        else if (doc_arg(it->args)) add_doc(it->args, it->path);
     }
     if (olddir[0]) chdir(olddir);
 }
 
+static void launch(const MITEM *it) { launch_with(it, NULL); }
+
 static void bring_front(short id) { appl_control(id, APC_SHOW, NULL); appl_control(id, APC_TOP, NULL); }
 static void hide_app(short id)    { appl_control(id, APC_HIDE, NULL); }
 static void hide_others(short id) { if (id >= 0) appl_control(id, APC_HIDENOT, NULL); }
+
+/* ======================================================================
+ * drag and drop: files dropped on the bar from a desktop
+ *
+ * A desktop (Thing, jinnee, TeraDesk) drops files on another program's
+ * window with the GEM drag & drop protocol: it sends AP_DRAGDROP with the
+ * mouse position and the name of a pipe, U:\PIPE\DRAGDROP.xx, and offers
+ * the files there as "ARGS", a command line with names that hold spaces in
+ * single quotes.  Some desktops fall back to VA_START or VA_DRAGACCWIND.
+ *   - on a task button: the files go to that program (VA_START), which
+ *     then comes to the front;
+ *   - on a quick launch icon for a program: it starts with the files, or
+ *     gets them if it is already running.
+ * Anywhere else the drop is refused, so the desktop can tell.
+ * ==================================================================== */
+#define AP_DRAGDROP 63
+#define DD_OK   0
+#define DD_NAK  1
+#define DD_EXT  2
+
+/* what is at x,y: 1 = task button *i, 2 = quick launch program *i, 0 none */
+static int dd_target(short x, short y, short *i)
+{
+    for (*i = 0; *i < ntasks; (*i)++)
+        if (in_rect(x, y, &r_task[*i])) return 1;
+    for (*i = 0; *i < quick.n && *i < 16; (*i)++)
+        if (in_rect(x, y, &r_quick[*i]))
+            return quick.it[*i].kind == K_RUN && quick.it[*i].path ? 2 : 0;
+    return 0;
+}
+
+static void dd_deliver(int what, short i, char *args)
+{
+    while (*args == ' ') args++;
+    if (!*args) return;
+    if (what == 1) {
+        short id = tasks[i].id;
+        dd_flash = i; redraw_all();
+        va_start(id, args);
+        bring_front(id);
+        active_id = id;
+        dd_docs(args, NULL);
+        evnt_timer(120L);
+        dd_flash = -1;
+        scan_tasks();
+        redraw_all();
+    } else if (what == 2) {
+        MITEM it = quick.it[i];
+        quick_down = i; redraw_all();
+        evnt_timer(120L);
+        quick_down = -1; redraw_all();
+        launch_with(&it, args);
+    }
+}
+
+/* read exactly n bytes from the pipe; a desktop that stops answering must
+ * not hang the bar, so wait at most 3 s for each part */
+static int dd_read(short fd, void *buf, long n)
+{
+    char *p = buf;
+    while (n > 0) {
+        long got, ready = 1L << fd;
+        if (Fselect(3000, &ready, 0L, 0L) <= 0) return 0;
+        got = Fread(fd, n, p);
+        if (got <= 0) return 0;
+        p += got; n -= got;
+    }
+    return 1;
+}
+
+static char dd_data[DD_MAXARGS];
+
+static void dd_receive(const short *msg)
+{
+    char pipe[] = "U:\\PIPE\\DRAGDROP.AA", exts[32], hdr[128], c;
+    void (*old)(int);
+    short fd, tries, i;
+    int what = dd_target(msg[4], msg[5], &i), got = 0;
+    long fdl;
+
+    pipe[17] = (char)(msg[7] >> 8);
+    pipe[18] = (char)msg[7];
+    if ((fdl = Fopen(pipe, 2)) < 0) return;
+    fd = (short)fdl;
+    old = signal(SIGPIPE, SIG_IGN);      /* the desktop may hang up first */
+
+    if (!what) {                         /* not on a button: no thanks */
+        c = DD_NAK;
+        Fwrite(fd, 1, &c);
+    } else {
+        c = DD_OK;
+        memset(exts, 0, sizeof exts);
+        memcpy(exts, "ARGS", 4);         /* the only kind we take */
+        Fwrite(fd, 1, &c);
+        Fwrite(fd, sizeof exts, exts);
+        for (tries = 0; tries < 8 && !got; tries++) {
+            unsigned short hlen;
+            long dlen;
+            if (!dd_read(fd, &hlen, 2) || hlen < 9) break;
+            if (!dd_read(fd, hdr, hlen > sizeof hdr ? (long)sizeof hdr : hlen)) break;
+            if (hlen > sizeof hdr) {     /* skip the rest of a long header */
+                long left = hlen - (long)sizeof hdr;
+                char skip[64];
+                while (left > 0) {
+                    long k = left > (long)sizeof skip ? (long)sizeof skip : left;
+                    if (!dd_read(fd, skip, k)) break;
+                    left -= k;
+                }
+            }
+            memcpy(&dlen, hdr + 4, 4);
+            if (memcmp(hdr, "ARGS", 4) || dlen <= 0 || dlen >= DD_MAXARGS) {
+                c = DD_EXT;              /* offer something else */
+                Fwrite(fd, 1, &c);
+                continue;
+            }
+            c = DD_OK;
+            Fwrite(fd, 1, &c);
+            if (!dd_read(fd, dd_data, dlen)) break;
+            dd_data[dlen] = 0;
+            got = 1;
+        }
+    }
+    Fclose(fd);
+    signal(SIGPIPE, old);
+    if (got) dd_deliver(what, i, dd_data);
+}
+
+/* the AV way: a command line in the desktop's memory, dropped at x,y */
+static void dd_av(const char *args, short x, short y)
+{
+    short i;
+    int what = dd_target(x, y, &i);
+    if (!what || !args) return;
+    if (strlen(args) >= sizeof dd_data) return;
+    strcpy(dd_data, args);
+    dd_deliver(what, i, dd_data);
+}
 
 static void show_all(void)
 {
@@ -7943,6 +8152,23 @@ int main(void)
                 break;
             case (short)DHST_ADD:            /* 0xdadd: msg[0] is signed */
                 dhst_add(msg);
+                break;
+            case AP_DRAGDROP:                /* files dropped on the bar */
+                dd_receive(msg);
+                break;
+            case VA_START: {                 /* a desktop's fallback drop */
+                const char *a = (const char *)(((long)msg[3] << 16) | (unsigned short)msg[4]);
+                short qx, qy, qb, qk, reply[8];
+                graf_mkstate(&qx, &qy, &qb, &qk);
+                dd_av(a, qx, qy);
+                memset(reply, 0, sizeof reply);
+                reply[0] = AV_STARTED; reply[1] = ap_id;
+                reply[3] = msg[3]; reply[4] = msg[4];
+                appl_write(msg[1], 16, reply);
+                break;
+            }
+            case VA_DRAGACCWIND:
+                dd_av((const char *)(((long)msg[6] << 16) | (unsigned short)msg[7]), msg[4], msg[5]);
                 break;
             }
         }
