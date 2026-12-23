@@ -81,8 +81,8 @@ patches](#optional-patches) only add features.
   - Names with spaces work: a program that has to be started gets them
     through `ARGV`. Dropped documents are added to the Documents list. A
     drop anywhere else on the bar is refused.
-  - It works with desktops that use the GEM drag & drop protocol
-    (`AP_DRAGDROP`); `VA_START` and `VA_DRAGACCWIND` are understood too.
+  - Tested with Thing and TeraDesk. Any desktop that uses the GEM drag &
+    drop protocol (`AP_DRAGDROP`) should work; `VA_START` and `VA_DRAGACCWIND` are understood too.
 - **The bar's own menu:** right-click the Start button or an empty part of
   the bar for Hide automatically (ticked while it's on, saved at once),
   Task Manager..., GoMiNT Settings..., About GoMiNT... and Quit GoMiNT.

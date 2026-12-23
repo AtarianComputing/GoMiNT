@@ -2933,18 +2933,18 @@ static void layout(void)
             need[i] = 3 + 18 + text_width(tasks[i].label) + 4 + 1;
             if (need[i] > TASK_MAXW) need[i] = TASK_MAXW;
         }
-        if (ntasks * (TASK_MAXW + TASK_GAP) - TASK_GAP > avail) {
+        int roomy = ntasks * (TASK_MAXW + TASK_GAP) - TASK_GAP <= avail;
+        if (!roomy) {
             while (lo <= hi) {               /* widest cap that fits */
                 short c = (lo + hi) / 2, tot = -TASK_GAP;
                 for (i = 0; i < ntasks; i++) tot += (need[i] < c ? need[i] : c) + TASK_GAP;
                 if (tot <= avail) { cap = c; lo = c + 1; } else hi = c - 1;
             }
-        } else
-            cap = TASK_MAXW;
+        }
         each = (avail + TASK_GAP) / ntasks;  /* nothing fits: equal shares */
         for (i = 0; i < ntasks; i++) {
-            short w = cap ? (cap == TASK_MAXW ? TASK_MAXW : (need[i] < cap ? need[i] : cap))
-                          : each - TASK_GAP;
+            short w = roomy ? TASK_MAXW
+                    : cap ? (need[i] < cap ? need[i] : cap) : each - TASK_GAP;
             r_task[i].g_x = x;
             r_task[i].g_y = by + BTN_Y;
             r_task[i].g_w = w;
